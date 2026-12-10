@@ -167,3 +167,20 @@ export const seedGuestTicketWithoutOrder = testingMutation({
   handler: async (ctx, args) =>
     insertSeedTicket(ctx, {...args, status: 'valid', tier: 'regular'}),
 });
+
+/**
+ * Seeds a ticket owned by a registered user that came from no purchase.
+ *
+ * The checkout and resale paths always attach an `orderId`, so a valid ticket
+ * with none is a comped or imported seat, and only a seed can produce it.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const seedTicketWithoutOrder = testingMutation({
+  args: {
+    userId: v.id('users'),
+    eventId: v.id('events'),
+  },
+  returns: v.id('tickets'),
+  handler: async (ctx, args) =>
+    insertSeedTicket(ctx, {...args, status: 'valid', tier: 'regular'}),
+});

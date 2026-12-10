@@ -236,6 +236,68 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
 
 ---
 
+### 9. Ticket Transfer Receipt (sender)
+
+**Template Function**: `ticketTransferReceiptTemplate()` in `backend/convex/email/templates.ts`
+
+**When Triggered**:
+
+- A sender starts a transfer, before the ticket has moved
+
+**Subject**: `Ticket transfer started for {eventTitle}`
+
+**Content**:
+
+- Event title and date
+- The recipient address the sender typed
+- The moment the ticket moves, and how to undo it
+
+**Flow**:
+
+1. `tickets.transfers.initiateTransfer` inserts the pending transfer
+2. The same transaction enqueues the receipt through `enqueueEmailDelivery`
+3. Delivery is part of the transfer write, so a transfer that lands always notifies the holder
+
+**Why it goes out at the start and not at the end**: the receipt exists so a compromised account draining tickets is visible while the tickets can still be called back. A receipt that arrives after the ticket has moved is ten minutes too late.
+
+**Delivery metadata**: `source: 'ticket_transfer'`, `sourceId: <transfer id>`
+
+---
+
+### 10. Transferred Ticket (recipient)
+
+**Template Function**: `transferredTicketTemplate()` in `backend/convex/email/templates.ts`
+
+**When Triggered**:
+
+- A transfer activates and the recipient becomes the ticket holder
+
+**Subject**: `Your ticket for {eventTitle}`
+
+**Content**:
+
+- Who sent it, by display name
+- Event details (title, date, location)
+- The new QR code, inline via CID
+
+**Flow**:
+
+1. `tickets.transfers.activateTransfer` moves the ticket and rotates its scan token
+2. It schedules `tickets.actions.sendTransferredTicketAction`
+3. The action reads `tickets.transfers.getTransferEmailContext` and renders the PDF against the rotated token
+4. Email sent with the inline QR and the PDF attachment
+
+**Attachments**:
+
+- `ticket-{event-slug}-{ticket-id}.pdf` - Printable ticket PDF with the new token
+- `qrcode.png` - Inline QR code image (CID: qrcode)
+
+**Note**: the QR in this email is the only one that scans. Every earlier copy of the ticket, including the sender's downloaded PDF, now resolves to a rotated-out token.
+
+**Delivery metadata**: `source: 'ticket_transfer'`, `sourceId: <transfer id>`
+
+---
+
 ## Template Locations
 
 | Template            | Location                                     |
@@ -245,6 +307,7 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
 | Auth email logic    | `backend/convex/lib/better_auth.ts`          |
 | Email change logic  | `backend/convex/auth/public.ts`              |
 | Ticket emails       | `backend/convex/tickets/actions.ts`          |
+| Transfer receipt    | `backend/convex/tickets/transfers.ts`        |
 | Guest ticket emails | `backend/convex/events/guest_actions.ts`     |
 | Application emails  | `backend/convex/communities/applications.ts` |
 
@@ -378,10 +441,11 @@ Keep transactional subjects plain, especially verification, password reset, emai
 1. **Welcome Email** - After successful verification (separate from verification email)
 2. **Purchase Receipt** - Detailed receipt with line items, taxes, etc.
 3. **Event Reminder** - 24h/1h before event starts
-4. **Ticket Transfer Notification** - When ticket is transferred to another user
-5. **Refund Confirmation** - When payment is refunded
-6. **Account Security Alert** - Password changed, new login from new device
-7. **Event Cancellation** - When an event is cancelled
+4. **Refund Confirmation** - When payment is refunded
+5. **Account Security Alert** - Password changed, new login from new device
+6. **Event Cancellation** - When an event is cancelled
+
+Ticket transfer notifications are implemented. See sections 9 and 10.
 
 ### Recommended Additions
 
@@ -390,7 +454,6 @@ Keep transactional subjects plain, especially verification, password reset, emai
 
 export function welcomeTemplate(userName: string): EmailTemplate { ... }
 export function eventReminderTemplate(event: Event, hoursUntil: number): EmailTemplate { ... }
-export function ticketTransferTemplate(ticket: Ticket, newOwner: string): EmailTemplate { ... }
 export function refundConfirmationTemplate(payment: Payment): EmailTemplate { ... }
 export function securityAlertTemplate(action: string): EmailTemplate { ... }
 ```
@@ -480,10 +543,11 @@ SMTP_FROM=ethereal_user@example.com
 1. **XSS Prevention**: All user data is escaped via `escapeHtml()` before HTML interpolation
 2. **Token Security**: Better Auth owns verification and email-change tokens, including expiry and single-use semantics. The app stores only `pendingEmail` so Account can show and cancel the in-progress request.
 3. **Rate Limiting**: `requestEmailChange` allows three requests per user per hour and `cancelEmailChange` allows five cancellations per user per hour. See [Auth Incidents](./runbooks/auth-incidents.md#repair-email-change-requests-or-confirmation) for the incident checklist.
-4. **Email Enumeration**: Registration handles duplicate emails securely (doesn't reveal existence)
+4. **Email Enumeration**: Registration handles duplicate emails securely (doesn't reveal existence). Ticket transfer uses one message for "no account with that address" and "that account cannot receive this ticket", so `initiateTransfer` cannot be probed for who has an account or which events they are vetted for.
 
 ---
 
 ## Changelog
 
 - **2026-02-01**: Initial documentation created
+- **2026-12-10**: Added ticket transfer emails (sender receipt, recipient ticket). Transfer notification moved out of the not-implemented list.

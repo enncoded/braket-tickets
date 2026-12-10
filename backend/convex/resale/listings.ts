@@ -11,13 +11,14 @@ import {getAuthUserId, requireUser} from '../lib/auth_identity';
 import {isPlatformAdmin, loadEventOrThrow} from '../lib/access';
 import {hasEventEnded} from '../lib/timezone';
 import {rateLimiter} from '../lib/rate_limits';
-import {findMatchingInQuery} from '../lib/query_scan';
-import {getGroupedResaleListingsByEvent} from '../lib/resale/read_models';
+import {
+  findActiveListingForTicket,
+  getGroupedResaleListingsByEvent,
+} from '../lib/resale/read_models';
 import {
   assertValidListingTransition,
   buildCancellationPatch,
   buildNewListingStatusFields,
-  isActiveResaleListingStatus,
 } from '../lib/resale_listing_transitions';
 import {isValidTicketStatus} from '../lib/validators/ticketing';
 import {cleanupStaleResaleListingsState} from '../lib/resale/cleanup';
@@ -53,6 +54,8 @@ import {
  * Validates:
  * - User owns the ticket
  * - Ticket status is 'valid'
+ * - Ticket came from a purchase (it has an `orderId`)
+ * - No transfer to another user is pending
  * - Event has resale enabled
  * - No existing active listing for this ticket
  * - Ticket sales haven't ended
@@ -74,6 +77,20 @@ export const listTicketForResale = mutation({
     if (!isValidTicketStatus(ticket.status))
       throwInvalidState('Only valid tickets can be listed for resale');
 
+    // Resale settles by refunding the seller through the order that issued the
+    // ticket. With no order, `deriveResaleSettlement` sees nothing owed and the
+    // listing completes without paying the seller for a ticket they no longer
+    // hold.
+    if (!ticket.orderId) {
+      throwInvalidState(
+        'This ticket was not issued through a purchase and cannot be listed for resale',
+      );
+    }
+    // Activation does not check for a listing that opened during the window.
+    if (ticket.pendingTransferId) {
+      throwConflict('This ticket is being transferred to another user');
+    }
+
     const event = await loadEventOrThrow(ctx, ticket.eventId);
     if (!event.resaleEnabled)
       throwInvalidState('Resale is not enabled for this event');
@@ -84,13 +101,10 @@ export const listTicketForResale = mutation({
     // Check the event hasn't ended (honors endDate for overnight events)
     if (hasEventEnded(event)) throwInvalidState('Event has already occurred');
 
-    // Check for existing active listing (listed or pending)
-    const existingListing = await findMatchingInQuery(
-      ctx.db
-        .query('resale_listings')
-        .withIndex('by_ticket', (q) => q.eq('ticketId', args.ticketId)),
-      (listing) => isActiveResaleListingStatus(listing.status),
-      100,
+    // Check for an existing active listing (listed or pending)
+    const existingListing = await findActiveListingForTicket(
+      ctx.db,
+      args.ticketId,
     );
     if (existingListing)
       throwConflict('This ticket is already listed for resale');

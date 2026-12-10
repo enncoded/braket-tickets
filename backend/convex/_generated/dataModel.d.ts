@@ -365,7 +365,8 @@ export type DataModel = {
         | "ticket"
         | "payout"
         | "resale_available"
-        | "auth";
+        | "auth"
+        | "ticket_transfer";
       sourceId: string;
       _id: Id<"emailDeliveries">;
       _creationTime: number;
@@ -411,7 +412,8 @@ export type DataModel = {
         | "ticket"
         | "payout"
         | "resale_available"
-        | "auth";
+        | "auth"
+        | "ticket_transfer";
       sourceId: string;
       _id: Id<"emailDeliveryFailures">;
       _creationTime: number;
@@ -1439,6 +1441,7 @@ export type DataModel = {
       by_seller_event: ["sellerId", "eventId", "_creationTime"];
       by_status: ["status", "_creationTime"];
       by_ticket: ["ticketId", "_creationTime"];
+      by_ticket_and_status: ["ticketId", "status", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};
@@ -1640,6 +1643,47 @@ export type DataModel = {
     searchIndexes: {};
     vectorIndexes: {};
   };
+  ticket_transfers: {
+    document: {
+      activateAt: number;
+      completedAt?: number;
+      createdAt: number;
+      eventId: Id<"events">;
+      recipientId: Id<"users">;
+      reversedAt?: number;
+      senderId: Id<"users">;
+      status: "pending" | "completed" | "reversed";
+      ticketId: Id<"tickets">;
+      trustSource: "direct" | "shared" | "open_access";
+      trustViaOrganizerId?: Id<"organizers">;
+      _id: Id<"ticket_transfers">;
+      _creationTime: number;
+    };
+    fieldPaths:
+      | "_creationTime"
+      | "_id"
+      | "activateAt"
+      | "completedAt"
+      | "createdAt"
+      | "eventId"
+      | "recipientId"
+      | "reversedAt"
+      | "senderId"
+      | "status"
+      | "ticketId"
+      | "trustSource"
+      | "trustViaOrganizerId";
+    indexes: {
+      by_id: ["_id"];
+      by_creation_time: ["_creationTime"];
+      by_recipient: ["recipientId", "_creationTime"];
+      by_sender_and_status: ["senderId", "status", "_creationTime"];
+      by_status_and_activateAt: ["status", "activateAt", "_creationTime"];
+      by_ticket: ["ticketId", "_creationTime"];
+    };
+    searchIndexes: {};
+    vectorIndexes: {};
+  };
   ticketReminderSends: {
     document: {
       adminId: Id<"users">;
@@ -1678,6 +1722,7 @@ export type DataModel = {
       eventId: Id<"events">;
       guestSessionId?: Id<"guest_sessions">;
       orderId?: Id<"ticket_orders">;
+      pendingTransferId?: Id<"ticket_transfers">;
       qrCode?: string;
       rosterAttendeeName?: string;
       rosterAttendeeNameLower?: string;
@@ -1701,6 +1746,7 @@ export type DataModel = {
       | "eventId"
       | "guestSessionId"
       | "orderId"
+      | "pendingTransferId"
       | "qrCode"
       | "rosterAttendeeName"
       | "rosterAttendeeNameLower"

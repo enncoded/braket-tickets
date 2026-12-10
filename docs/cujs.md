@@ -448,9 +448,9 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 
 ## 4. Release a ticket you can't use, or get into one for a sold-out event
 
-_Reselling a ticket._
+_Reselling a ticket, or handing one to someone else._
 
-Resale is how buyers get into sold-out events and how sellers recoup costs when plans change. Both sides have to work for either to feel safe.
+Resale is how buyers get into sold-out events and how sellers recoup costs when plans change. Both sides have to work for either to feel safe. A transfer is the same problem without money in it: one ticket, two people, and a short window to take it back.
 
 ### 4.1 List a ticket for resale (and cancel a listing)
 
@@ -502,6 +502,36 @@ Resale is how buyers get into sold-out events and how sellers recoup costs when 
 
 - Route: [event-details.component.ts](frontend/src/app/features/tickets/pages/event-details/event-details.component.ts)
 - Backend: [orders/core.ts](backend/convex/orders/core.ts) (`openResale`), [resale/listings.ts](backend/convex/resale/listings.ts)
+
+### 4.3 Send a ticket to another person
+
+**Who**: ticket holders, on events where the recipient can already get in.
+**Criticality**: safety. A ticket is a claim on a door. Handing it to the wrong person, or having it handed to the wrong person from your account, is the failure this journey has to make cheap to undo.
+**Entry points**: `/tickets`.
+**Successful outcome**: the recipient holds the ticket and has a PDF whose QR scans, and the sender has an email saying it happened.
+
+**Path**
+
+1. Sender opens their ticket on `/tickets` and enters the recipient's account email.
+2. The system checks the recipient the way it checks a buyer. Open-access events accept any account. Vetted events accept only accounts that can get in. The sender sees the email they typed and nothing else about the account.
+3. The transfer starts. The ticket is still the sender's and still scans, and the sender gets a receipt naming the recipient and the moment the ticket moves.
+4. The sender can undo until that moment. Undoing leaves the ticket exactly where it was.
+5. When the window closes, the ticket moves. The recipient owns it, the QR changes so the sender's saved PDF stops scanning, and the recipient gets a fresh PDF by email.
+6. The recipient appears on the event roster under their own name.
+
+**Failure modes**
+
+- The address has no account, or that account cannot access the event: one message covers both, so the form cannot be used to find out who has an account.
+- The window closes while the sender is still deciding: the undo button is gone and the ticket has moved.
+- The ticket is refunded during the window: the transfer reverses itself and the refund stands.
+- The ticket is listed for resale, or a transfer is already pending: the second one is refused.
+- The door scans a ticket that is mid-transfer: refused, with a message telling the scanner to ask the sender to undo.
+
+**Code anchors**
+
+- Route: [tickets.component.ts](frontend/src/app/features/tickets/pages/tickets/tickets.component.ts)
+- Backend: [tickets/transfers.ts](backend/convex/tickets/transfers.ts) (`initiateTransfer`, `undoTransfer`, `getMyPendingTransfers`, `activateTransfer`)
+- Access check: [lib/access/purchase.ts](backend/convex/lib/access/purchase.ts) (`canPurchaseEventForUser`)
 
 ---
 

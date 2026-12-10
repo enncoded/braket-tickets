@@ -1,32 +1,32 @@
 import {v, type Infer} from 'convex/values';
-import {TICKET_TIERS, type TicketTier as SharedTicketTier} from '@shared/domain/ticket-tier';
-import {TICKET_STATUSES, type TicketStatus as SharedTicketStatus} from '@shared/domain/ticket-status';
+import {
+  TICKET_TIERS,
+  type TicketTier as SharedTicketTier,
+} from '@shared/domain/ticket-tier';
+import {
+  TICKET_STATUSES,
+  type TicketStatus as SharedTicketStatus,
+} from '@shared/domain/ticket-status';
 import {
   RESALE_LISTING_STATUSES,
   type ResaleListingStatus as SharedResaleListingStatus,
 } from '@shared/domain/resale-listing-status';
+import {
+  TICKET_TRANSFER_STATUSES,
+  type TicketTransferStatus as SharedTicketTransferStatus,
+} from '@shared/domain/ticket-transfer-status';
 import type {AssertEqual} from '../type_utils';
 
 export type {TicketTier} from '@shared/domain/ticket-tier';
 export type {TicketStatus} from '@shared/domain/ticket-status';
 export type {ResaleListingStatus} from '@shared/domain/resale-listing-status';
+export type {TicketTransferStatus} from '@shared/domain/ticket-transfer-status';
 export type TicketOrderKind = 'primary' | 'resale';
 export type TicketOrderState = 'open' | 'completed' | 'released';
 export type TicketOrderReleaseReason =
-  | 'expired'
-  | 'payment_failed'
-  | 'cancelled'
-  | 'superseded'
-  | 'late_invalid';
-export type SellerRefundState =
-  | 'pending'
-  | 'retrying'
-  | 'completed'
-  | 'failed';
-export type CallerTrustSource =
-  | 'direct'
-  | 'shared'
-  | 'open_access';
+  'expired' | 'payment_failed' | 'cancelled' | 'superseded' | 'late_invalid';
+export type SellerRefundState = 'pending' | 'retrying' | 'completed' | 'failed';
+export type CallerTrustSource = 'direct' | 'shared' | 'open_access';
 export type OrderFinancialEventKind =
   | 'payment_captured'
   | 'payment_refunded'
@@ -68,7 +68,9 @@ export function isValidTicketStatus(
   return status === 'valid';
 }
 
-export function isUsedTicketStatus(status: SharedTicketStatus): status is 'used' {
+export function isUsedTicketStatus(
+  status: SharedTicketStatus,
+): status is 'used' {
   return status === 'used';
 }
 
@@ -116,7 +118,7 @@ export const ROSTER_STATUSES = [
   'refunded',
   'cancelled',
 ] as const;
-export type RosterStatus = typeof ROSTER_STATUSES[number];
+export type RosterStatus = (typeof ROSTER_STATUSES)[number];
 
 export const rosterStatusValueValidator = v.union(
   v.literal(ROSTER_STATUSES[0]),
@@ -142,6 +144,17 @@ export const resaleListingStatusValidator = v.union(
 const _resaleListingStatusValidatorMatchesShared: AssertEqual<
   Infer<typeof resaleListingStatusValidator>,
   SharedResaleListingStatus
+> = true;
+
+export const ticketTransferStatusValidator = v.union(
+  v.literal(TICKET_TRANSFER_STATUSES[0]),
+  v.literal(TICKET_TRANSFER_STATUSES[1]),
+  v.literal(TICKET_TRANSFER_STATUSES[2]),
+);
+
+const _ticketTransferStatusValidatorMatchesShared: AssertEqual<
+  Infer<typeof ticketTransferStatusValidator>,
+  SharedTicketTransferStatus
 > = true;
 
 export const ticketOrderKindValidator = v.union(

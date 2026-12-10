@@ -187,6 +187,13 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
     period: MINUTE,
     capacity: 30,
   },
+
+  // Ticket transfer: 10 per user per hour.
+  // A transfer emails a real ticket to another account, so a drained inbox is
+  // the thing to bound. The undo window already caps how fast one ticket can
+  // move; this caps how many different tickets a compromised session can push
+  // out before the sender receipts and an operator notice add up.
+  initiateTicketTransfer: {kind: 'fixed window', rate: 10, period: HOUR},
 });
 
 /**

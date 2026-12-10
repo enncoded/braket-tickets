@@ -3,16 +3,15 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {requireUser} from '../../lib/auth_identity';
 import {getAuditRequestFields} from '../../lib/request_metadata';
-import {findMatchingInQuery} from '../../lib/query_scan';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {canEditEvent, canScanEvent} from '../../lib/access';
 import {resolveAndCheckInByExternalRef} from './imported_tickets';
 import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
 import {logger} from '../../lib/logger';
+import {findActiveListingForTicket} from '../../lib/resale/read_models';
 import {
   assertValidListingTransition,
   buildCancellationPatch,
-  doesResaleListingLockTicket,
   isPendingResaleListingStatus,
 } from '../../lib/resale_listing_transitions';
 import {
@@ -437,11 +436,18 @@ export async function checkIn(
       });
     }
 
-    const activeResaleListing = await findMatchingInQuery(
-      ctx.db
-        .query('resale_listings')
-        .withIndex('by_ticket', (q) => q.eq('ticketId', ticketId)),
-      (listing) => doesResaleListingLockTicket(listing.status),
+    // A ticket in a transfer's undo window is about to change hands. Checking it
+    // in first would sell the recipient an entry that is already used.
+    if (ticket.pendingTransferId) {
+      return failCheckIn({
+        message:
+          'This ticket is being transferred. Ask the sender to undo the transfer first.',
+      });
+    }
+
+    const activeResaleListing = await findActiveListingForTicket(
+      ctx.db,
+      ticketId,
     );
 
     if (activeResaleListing) {

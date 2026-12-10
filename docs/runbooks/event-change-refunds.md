@@ -83,6 +83,19 @@ When unsure whether a change is material, treat it as refund-request eligible an
 
 Open checkout orders are released by the event cancellation path; they should not be charged. If Stripe later reports a paid Checkout Session after release, follow [Handle a late success after expiry](./payments.md#handle-a-late-success-after-expiry).
 
+### When Force Refund All is refused
+
+**Force Refund All** fails closed when the order's ticket set is incomplete. The message reads `Cannot perform action: order has 0 of 1 tickets, so its ticket set is incomplete`, and the same numbers appear in the `payments` log line.
+
+The usual cause is a transfer. A transfer clears the ticket's `orderId` when it activates, so the transferred ticket no longer appears under the order. Refunding the whole order would pay the buyer back for a seat that another account now holds, with no ticket left in the order to invalidate. The guard is deliberate; do not work around it in the database.
+
+To finish the refund:
+
+1. Find the transfer. Query `ticket_transfers` for `senderId` equal to the order's `userId`, and read `status`, `ticketId`, and `recipientId`.
+2. If the transfer is `pending`, have the sender undo it, or wait for the window to close and then reverse it. The ticket returns to the order and the order refunds normally.
+3. If the transfer is `completed`, the ticket belongs to the recipient. Refund the order with **Refund** or **Refund Ticket** for the tickets that are still attached, and record in the support case why the full amount could not be recovered from this order.
+4. Tell the buyer what was refunded and what was not. The 30-day clock keeps running while the case is open.
+
 ## Postponed, Rescheduled, Moved, Or Replaced Event Workflow
 
 Because these changes are currently product-field edits rather than distinct lifecycle states, the operator owns communication and request tracking.

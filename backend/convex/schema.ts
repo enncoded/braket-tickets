@@ -77,6 +77,7 @@ import {
   ticketOrderReleaseReasonValidator,
   ticketOrderStateValidator,
   ticketStatusValidator,
+  ticketTransferStatusValidator,
   tierValidator,
 } from './lib/validators/ticketing';
 import {
@@ -440,6 +441,13 @@ const schemaTables = {
      * back to the ticket id until a token is assigned.
      */
     qrCode: v.optional(v.string()),
+    /**
+     * Set while a transfer to another user is inside its undo window. The ticket
+     * still belongs to the sender until the transfer activates, so this is the
+     * single field that has to be cleared to undo. Check-in and resale listing
+     * both refuse a ticket that carries one.
+     */
+    pendingTransferId: v.optional(v.id('ticket_transfers')),
     checkedInAt: v.optional(v.number()), // Timestamp
     checkedInBy: v.optional(v.id('users')), // Admin who checked in
     rosterAttendeeName: v.optional(v.string()),
@@ -467,6 +475,45 @@ const schemaTables = {
       'rosterIsActive',
       'rosterSortKey',
     ]),
+
+  /**
+   * Holder-to-holder ticket transfers, and the audit trail for them.
+   *
+   * A transfer is `pending` for `TICKET_TRANSFER_UNDO_WINDOW_MS` after it is
+   * created. The ticket stays with the sender the whole time, so undo is one
+   * field clear on `tickets` and there is no revert path to get wrong. When the
+   * window closes, `activateTransfer` moves the ticket to the recipient and the
+   * row becomes `completed`.
+   *
+   * `tickets.pendingTransferId` points at the pending row so the guards on
+   * check-in and resale are cheap.
+   *
+   * `trustSource` and `trustViaOrganizerId` record why the recipient was
+   * allowed to receive this ticket, mirroring the snapshot `ticket_orders`
+   * keeps for purchases.
+   */
+  ticket_transfers: defineTable({
+    ticketId: v.id('tickets'),
+    eventId: v.id('events'),
+    senderId: v.id('users'),
+    recipientId: v.id('users'),
+    status: ticketTransferStatusValidator,
+    createdAt: v.number(),
+    /** When ownership moves to the recipient. Also the undo deadline. */
+    activateAt: v.number(),
+    completedAt: v.optional(v.number()),
+    reversedAt: v.optional(v.number()),
+    trustSource: callerTrustSourceValidator,
+    trustViaOrganizerId: v.optional(v.id('organizers')),
+  })
+    .index('by_ticket', ['ticketId'])
+    // The sender's undo-window list, which is the only sender-side read and is
+    // always filtered to `pending`.
+    .index('by_sender_and_status', ['senderId', 'status'])
+    .index('by_recipient', ['recipientId'])
+    // Drives the scheduled activation and the safety-net cron: pending rows
+    // ordered by the moment they become due.
+    .index('by_status_and_activateAt', ['status', 'activateAt']),
 
   /**
    * Applications to attend events or join groups.
@@ -942,6 +989,7 @@ const schemaTables = {
   })
     .index('by_event_status', ['eventId', 'status'])
     .index('by_ticket', ['ticketId'])
+    .index('by_ticket_and_status', ['ticketId', 'status'])
     .index('by_status', ['status'])
     .index('by_seller_event', ['sellerId', 'eventId']),
 

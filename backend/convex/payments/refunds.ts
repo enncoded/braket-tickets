@@ -54,9 +54,7 @@ async function executeAndApplyOrderRefund(
     refundedBy: Id<'users'>;
     lostProcessingFeeCents: number;
     auditAction:
-      | 'payment.refund'
-      | 'payment.force-refund-all'
-      | 'ticket.refund';
+      'payment.refund' | 'payment.force-refund-all' | 'ticket.refund';
     auditSource: string;
     stripeReason: string;
     stripeIdempotencyKey: string;
@@ -350,6 +348,24 @@ export const forceRefundAll = action({
         orderId,
       },
     );
+
+    // A transfer clears `orderId` when it activates, so the transferred ticket is
+    // simply absent from this read. Refunding the whole order would then hand
+    // money back for a seat a different user now holds, with no ticket left in
+    // the order to invalidate. Fail closed: the transfer has to be undone, or the
+    // refund scoped to the tickets that are still here.
+    if (tickets.length < order.quantity) {
+      logger.error(
+        'payments',
+        `forceRefundAll: order ${orderId} holds ${tickets.length} of ${order.quantity} tickets; refusing to refund a detached ticket set`,
+      );
+      throwInvalidState(
+        ErrorMessages.INVALID_STATE(
+          `order has ${tickets.length} of ${order.quantity} tickets, so its ticket set is incomplete`,
+        ),
+      );
+    }
+
     const ticketIdsToRefund = tickets
       .filter((ticket) => !isRefundedTicketStatus(ticket.status))
       .map((ticket) => ticket._id);

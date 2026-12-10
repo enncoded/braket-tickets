@@ -3145,6 +3145,12 @@ export declare const api: {
         },
         Id<"tickets">
       >;
+      seedTicketWithoutOrder: FunctionReference<
+        "mutation",
+        "public",
+        { eventId: Id<"events">; userId: Id<"users"> },
+        Id<"tickets">
+      >;
     };
     token_migration_fixtures: {
       seedLegacyTokenRows: FunctionReference<
@@ -3389,6 +3395,7 @@ export declare const api: {
           guestEmail?: string;
           guestSessionId?: Id<"guest_sessions">;
           orderId?: Id<"ticket_orders">;
+          pendingTransferId?: Id<"ticket_transfers">;
           qrCode?: string;
           rosterAttendeeName?: string;
           rosterAttendeeNameLower?: string;
@@ -3449,6 +3456,7 @@ export declare const api: {
           guestEmail?: string;
           guestSessionId?: Id<"guest_sessions">;
           orderId?: Id<"ticket_orders">;
+          pendingTransferId?: Id<"ticket_transfers">;
           qrCode?: string;
           resaleSellerSettlement?: {
             lostProcessingFeeCents: number;
@@ -3482,6 +3490,7 @@ export declare const api: {
           guestEmail?: string;
           guestSessionId?: Id<"guest_sessions">;
           orderId?: Id<"ticket_orders">;
+          pendingTransferId?: Id<"ticket_transfers">;
           qrCode?: string;
           rosterAttendeeName?: string;
           rosterAttendeeNameLower?: string;
@@ -3501,6 +3510,33 @@ export declare const api: {
           } | null;
           userId?: Id<"users">;
         }>
+      >;
+    };
+    transfers: {
+      getMyPendingTransfers: FunctionReference<
+        "query",
+        "public",
+        {},
+        Array<{
+          activateAt: number;
+          eventId: Id<"events">;
+          eventTitle: string;
+          recipientEmail: string;
+          ticketId: Id<"tickets">;
+          transferId: Id<"ticket_transfers">;
+        }>
+      >;
+      initiateTransfer: FunctionReference<
+        "mutation",
+        "public",
+        { recipientEmail: string; ticketId: Id<"tickets"> },
+        Id<"ticket_transfers">
+      >;
+      undoTransfer: FunctionReference<
+        "mutation",
+        "public",
+        { transferId: Id<"ticket_transfers"> },
+        null
       >;
     };
   };
@@ -3985,7 +4021,8 @@ export declare const internal: {
             | "ticket"
             | "payout"
             | "resale_available"
-            | "auth";
+            | "auth"
+            | "ticket_transfer";
           sourceId: string;
         },
         boolean
@@ -4012,7 +4049,8 @@ export declare const internal: {
             | "ticket"
             | "payout"
             | "resale_available"
-            | "auth";
+            | "auth"
+            | "ticket_transfer";
           sourceId: string;
         },
         null
@@ -4034,7 +4072,8 @@ export declare const internal: {
             | "ticket"
             | "payout"
             | "resale_available"
-            | "auth";
+            | "auth"
+            | "ticket_transfer";
           sourceId: string;
         },
         null
@@ -4257,7 +4296,8 @@ export declare const internal: {
             | "ticket"
             | "payout"
             | "resale_available"
-            | "auth";
+            | "auth"
+            | "ticket_transfer";
           sourceId: string;
           subject: string;
           text?: string;
@@ -4293,7 +4333,8 @@ export declare const internal: {
             | "ticket"
             | "payout"
             | "resale_available"
-            | "auth";
+            | "auth"
+            | "ticket_transfer";
           sourceId: string;
           subject: string;
           text?: string;
@@ -6020,6 +6061,12 @@ export declare const internal: {
         { orderId: Id<"ticket_orders"> },
         null
       >;
+      sendTransferredTicketAction: FunctionReference<
+        "action",
+        "internal",
+        { transferId: Id<"ticket_transfers"> },
+        null
+      >;
     };
     public: {
       getByIdInternal: FunctionReference<
@@ -6034,6 +6081,7 @@ export declare const internal: {
           eventId: Id<"events">;
           guestSessionId?: Id<"guest_sessions">;
           orderId?: Id<"ticket_orders">;
+          pendingTransferId?: Id<"ticket_transfers">;
           qrCode?: string;
           rosterAttendeeName?: string;
           rosterAttendeeNameLower?: string;
@@ -6060,6 +6108,7 @@ export declare const internal: {
           eventId: Id<"events">;
           guestSessionId?: Id<"guest_sessions">;
           orderId?: Id<"ticket_orders">;
+          pendingTransferId?: Id<"ticket_transfers">;
           qrCode?: string;
           rosterAttendeeName?: string;
           rosterAttendeeNameLower?: string;
@@ -6086,6 +6135,7 @@ export declare const internal: {
           eventId: Id<"events">;
           guestSessionId?: Id<"guest_sessions">;
           orderId?: Id<"ticket_orders">;
+          pendingTransferId?: Id<"ticket_transfers">;
           qrCode?: string;
           rosterAttendeeName?: string;
           rosterAttendeeNameLower?: string;
@@ -6099,6 +6149,50 @@ export declare const internal: {
           tier: "regular" | "notaflof" | "supporter";
           userId?: Id<"users">;
         }>
+      >;
+    };
+    transfers: {
+      activateTransfer: FunctionReference<
+        "mutation",
+        "internal",
+        { transferId: Id<"ticket_transfers"> },
+        { outcome: "completed" | "reversed" | "skipped" }
+      >;
+      getTransferEmailContext: FunctionReference<
+        "query",
+        "internal",
+        { transferId: Id<"ticket_transfers"> },
+        {
+          eventDate: string;
+          eventEndDate?: string;
+          eventLocation?: string;
+          eventTitle: string;
+          organizerHasCodeOfConduct: boolean;
+          organizerName: string;
+          organizerSlug?: string;
+          recipientEmail: string;
+          recipientName: string;
+          senderName: string;
+          ticketId: Id<"tickets">;
+          ticketQrCode?: string;
+        } | null
+      >;
+      listDueTransfersInternal: FunctionReference<
+        "query",
+        "internal",
+        { limit: number; now: number },
+        Array<Id<"ticket_transfers">>
+      >;
+      processDueTransfers: FunctionReference<
+        "action",
+        "internal",
+        {},
+        {
+          completed: number;
+          failed: number;
+          reversed: number;
+          skipped: number;
+        }
       >;
     };
   };

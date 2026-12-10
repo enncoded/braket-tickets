@@ -18,7 +18,10 @@ import {
   throwUnauthorized,
 } from '../lib/errors';
 import {logger} from '../lib/logger';
-import {purchasedTicketTemplate} from '../email/templates';
+import {
+  purchasedTicketTemplate,
+  transferredTicketTemplate,
+} from '../email/templates';
 import {
   sendEmailDeliveryNow,
   type EmailAttachment,
@@ -373,6 +376,97 @@ export const sendTicketsAction = internalAction({
         source: 'ticket',
         sourceId: args.orderId as string,
         recipient: buyerEmail,
+        critical: true,
+      },
+    );
+
+    return null;
+  },
+});
+
+/**
+ * Generates the ticket PDF for a transfer that just activated and emails it to
+ * the recipient. Runs after `activateTransfer`, so the QR it renders is the
+ * rotated one.
+ *
+ * @param transferId - The transfer that activated.
+ * @internal
+ */
+export const sendTransferredTicketAction = internalAction({
+  args: {transferId: v.id('ticket_transfers')},
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const context = await ctx.runQuery(
+      internal.tickets.transfers.getTransferEmailContext,
+      {transferId: args.transferId},
+    );
+    if (!context) {
+      // A missing ticket, event or email means the transfer row points at data
+      // that can no longer be emailed. The transfer itself already completed, so
+      // failing here would only lose the message; log it for ops instead.
+      logger.warn(
+        'tickets_actions',
+        'Transfer email context unavailable, skipping recipient email',
+        {transferId: args.transferId},
+      );
+      return null;
+    }
+
+    const event = {
+      title: context.eventTitle,
+      date: context.eventDate,
+      ...(context.eventEndDate !== undefined
+        ? {endDate: context.eventEndDate}
+        : {}),
+      ...(context.eventLocation !== undefined
+        ? {location: context.eventLocation}
+        : {}),
+    };
+
+    const {qrCodeDataUrl, pdfData} = await buildTicketPdfData({
+      event,
+      ticket: {_id: context.ticketId, qrCode: context.ticketQrCode},
+      attendeeName: context.recipientName,
+      promoterName: context.organizerName,
+    });
+    const dataUrl = await createTicketPdf(pdfData);
+    const pdfBase64 = dataUrl.split(',')[1];
+    const qrBase64 = qrCodeDataUrl.split(',')[1];
+
+    const {subject, html} = transferredTicketTemplate(
+      event,
+      context.senderName,
+      'cid:qrcode',
+      {
+        slug: context.organizerSlug,
+        hasCodeOfConduct: context.organizerHasCodeOfConduct,
+      },
+    );
+
+    await sendEmailDeliveryNow(
+      ctx,
+      {
+        to: context.recipientEmail,
+        subject,
+        html,
+        attachments: [
+          {
+            filename: ticketPdfFilename(context.eventTitle, context.ticketId),
+            content: pdfBase64,
+            contentType: 'application/pdf',
+          },
+          {
+            filename: 'qrcode.png',
+            content: qrBase64,
+            contentType: 'image/png',
+            cid: 'qrcode',
+          },
+        ],
+      },
+      {
+        source: 'ticket_transfer',
+        sourceId: args.transferId as string,
+        recipient: context.recipientEmail,
         critical: true,
       },
     );

@@ -87,26 +87,21 @@ export function isCancelledResaleListingStatus(
   return status === 'cancelled';
 }
 
-export function isActiveResaleListingStatus(
-  status: ResaleListingStatus,
-): status is 'listed' | 'pending' {
-  return (
-    isListedResaleListingStatus(status) || isPendingResaleListingStatus(status)
-  );
-}
+/**
+ * The listing statuses that take a ticket out of the seller's control.
+ *
+ * The listing guard, the check-in resolver and the transfer guard all read it,
+ * and the active-listing lookup walks it as exact index reads, so a new status
+ * has to be classified here rather than remembered at three callsites.
+ */
+export const ACTIVE_RESALE_LISTING_STATUSES = ['listed', 'pending'] as const;
 
-export function doesResaleListingLockTicket(
-  status: ResaleListingStatus,
-): boolean {
-  return isActiveResaleListingStatus(status);
-}
+export type ActiveResaleListingStatus =
+  (typeof ACTIVE_RESALE_LISTING_STATUSES)[number];
 
 /**
- * Returns the status literal for a brand-new resale listing.
- *
- * Callers still supply `ticketId`, `eventId`, and `sellerId` themselves; this
- * only pins the initial status so no raw `'listed'` literal leaks into
- * insert call sites.
+ * Returns the status literal for a brand-new resale listing, so no raw
+ * `'listed'` literal leaks into insert call sites.
  */
 export function buildNewListingStatusFields(): {status: 'listed'} {
   return {status: 'listed'};
