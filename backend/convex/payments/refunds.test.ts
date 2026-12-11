@@ -418,7 +418,7 @@ describe('refund claim serialization against transfer activation', () => {
     expect(transfer?.status).toBe('reversed');
   });
 
-  it('clears the claim after Stripe rejects the refund so activation proceeds', async () => {
+  it('manual release clears the claim so activation proceeds', async () => {
     const f = await seedPendingTransferOrder(1);
     const ticketId = f.ticketIds[0]!;
     vi.setSystemTime(new Date(AFTER_WINDOW));
@@ -430,7 +430,8 @@ describe('refund claim serialization against transfer activation', () => {
       eligibility: 'valid',
       refundClaimKey: 'refund-claim-key-a',
     });
-    // The action's Stripe failure path calls this before rethrowing.
+    // The operator's manual recovery path (see the refund runbook): once
+    // Stripe is checked and the refund did not commit, release the claim.
     await f.t.mutation(internal.payments.refunds.releaseRefundTickets, {
       ticketIds: [ticketId],
       refundClaimKey: 'refund-claim-key-a',
@@ -447,6 +448,80 @@ describe('refund claim serialization against transfer activation', () => {
     const moved = await readTicket(f.t, ticketId);
     expect(moved?.userId).toBe(f.recipientId);
     expect(moved?.status).toBe('valid');
+  });
+
+  it('keeps the refund claim when the processor errors before committing', async () => {
+    const f = await seedPendingTransferOrder(1);
+    const ticketId = f.ticketIds[0]!;
+    const adminId = await seedRootAdmin(f.t);
+
+    const originalIsTest = process.env['IS_TEST'];
+    const originalSecretKey = process.env['STRIPE_SECRET_KEY'];
+    delete process.env['IS_TEST'];
+    delete process.env['STRIPE_SECRET_KEY'];
+
+    try {
+      // Without a Stripe client the processor throws before any money moves.
+      // The action must keep the claim rather than release it: an error can
+      // also mean the refund committed and only the response failed.
+      await expect(
+        f.t
+          .withIdentity({subject: adminId})
+          .action(api.payments.refunds.refund, {orderId: f.orderId}),
+      ).rejects.toThrow(/STRIPE_SECRET_KEY is not set/i);
+    } finally {
+      if (originalIsTest === undefined) {
+        delete process.env['IS_TEST'];
+      } else {
+        process.env['IS_TEST'] = originalIsTest;
+      }
+      if (originalSecretKey === undefined) {
+        delete process.env['STRIPE_SECRET_KEY'];
+      } else {
+        process.env['STRIPE_SECRET_KEY'] = originalSecretKey;
+      }
+    }
+
+    const ticket = await readTicket(f.t, ticketId);
+    expect(ticket?.status).toBe('valid');
+    expect(ticket?.refundInProgressAt).toBeDefined();
+    expect(ticket?.refundClaimKey).toBe(`braket-refund-${f.orderId}`);
+  });
+
+  it('clears the claim marker for a requested ticket the refund did not mark refunded', async () => {
+    const f = await seedPendingTransferOrder(1);
+    const ticketId = f.ticketIds[0]!;
+
+    await f.t.mutation(internal.payments.refunds.claimRefundTickets, {
+      orderId: f.orderId,
+      ticketIds: [ticketId],
+      expectedRefundedAmountCents: 0,
+      eligibility: 'valid',
+      refundClaimKey: 'refund-claim-key-sweep',
+    });
+
+    // A retry can request a ticket the earlier attempt already refunded, while
+    // the marker survived. The refund has committed for every requested id, so
+    // applyExternalRefund's sweep must clear the leftover marker even though
+    // the ticket was not patched to `refunded` again.
+    await f.t.mutation(api.testing.tickets.setTicketStatusForTest, {
+      ticketId,
+      status: 'refunded',
+    });
+    const before = await readTicket(f.t, ticketId);
+    expect(before?.refundInProgressAt).toBeDefined();
+    expect(before?.refundClaimKey).toBe('refund-claim-key-sweep');
+
+    await f.t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId: f.orderId,
+      refundedAmountCents: 2500,
+      ticketIdsToRefund: [ticketId],
+    });
+
+    const after = await readTicket(f.t, ticketId);
+    expect(after?.status).toBe('refunded');
+    expect(after?.refundInProgressAt).toBeUndefined();
+    expect(after?.refundClaimKey).toBeUndefined();
   });
 
   it('refuses check-in while a refund is claimed', async () => {

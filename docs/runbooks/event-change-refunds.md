@@ -99,6 +99,8 @@ To finish the refund:
 
 The guard also applies while a refund is in flight. Refund actions mark the requested tickets before calling Stripe, storing the attempt's Stripe idempotency key as `refundClaimKey`; a transfer that activates during that window skips the marked ticket, so the refund and the transfer cannot both take the same seat. If activation lands first, the refund action refuses with a ticket-set error instead of paying for a seat that has moved. A second refund attempt with a different idempotency key fails closed while the first claim is held.
 
+Resale is guarded in both directions. A ticket with an active (`listed` or `pending`) resale listing is refused for an admin refund claim: the listing has already promised the seat, so cancel the listing first or let it complete. A ticket that carries `refundInProgressAt` or `refundClaimKey` cannot be listed for resale, and resale settlement refuses to finalize a listing whose seller ticket is claimed. Release the claim (see below) or let the refund apply, then retry.
+
 ### Clear a stale refund claim
 
 An uncertain Stripe error (a network failure, or a refund whose fee lookup failed) leaves the claim marker in place on purpose: the refund may already have committed, and clearing the marker could let a transfer move a ticket whose money went back. The `payments` log line names the order, the ticket ids and the Stripe idempotency key, and reads `Refund claim held after a Stripe error`.

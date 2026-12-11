@@ -1,10 +1,11 @@
-import type {Id} from '../../_generated/dataModel';
+import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {ErrorMessages, throwInvalidState} from '../errors';
 import {batchGetDocuments} from '../batch_utils';
 import {logger} from '../logger';
 import {loadOrderFinancial} from '../orders/financial_reporting';
 import {isTicketHeldByOrderOwner} from '../orders/access';
+import {findActiveListingForTicket} from '../resale/read_models';
 import {
   isActiveTicketStatus,
   isValidTicketStatus,
@@ -19,6 +20,23 @@ import {
 export type RefundTicketEligibility = 'valid' | 'active';
 
 type RefundClaimCtx = Pick<MutationCtx, 'db'>;
+
+/**
+ * True when a ticket carries either half of a refund claim.
+ *
+ * The claim is two fields: `refundInProgressAt` for "money may be in flight"
+ * and `refundClaimKey` for "which attempt owns it". They are written together,
+ * but a stale or partially cleared row can carry one without the other, so
+ * every path that must not touch a ticket mid-refund tests both.
+ */
+export function hasRefundClaim(
+  ticket: Pick<Doc<'tickets'>, 'refundInProgressAt' | 'refundClaimKey'>,
+): boolean {
+  return (
+    ticket.refundInProgressAt !== undefined ||
+    ticket.refundClaimKey !== undefined
+  );
+}
 
 /**
  * Commit a refund to the requested tickets before Stripe is called.
@@ -98,6 +116,20 @@ export async function claimTicketsForRefund(
     if (!isTicketHeldByOrderOwner(ticket, order)) {
       throwInvalidState(
         ErrorMessages.INVALID_STATE('ticket was transferred to another user'),
+      );
+    }
+
+    // A ticket with an active resale listing has already been promised to a
+    // buyer, or is inside a buyer's checkout. Claiming it for an admin refund
+    // would let Stripe pay the seller back for a seat resale is about to hand
+    // to someone else, and finalization would then refund an already-refunded
+    // ticket. Fail closed until the listing is cancelled or completes.
+    const listing = await findActiveListingForTicket(ctx.db, ticketId);
+    if (listing) {
+      throwInvalidState(
+        ErrorMessages.INVALID_STATE(
+          'ticket is listed for resale and cannot be refunded',
+        ),
       );
     }
 

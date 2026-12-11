@@ -9,6 +9,7 @@ import {
 import {internal} from '../_generated/api';
 import {getAuthUserId, requireUser} from '../lib/auth_identity';
 import {isPlatformAdmin, loadEventOrThrow} from '../lib/access';
+import {hasRefundClaim} from '../lib/payments/refund_claim';
 import {hasEventEnded} from '../lib/timezone';
 import {rateLimiter} from '../lib/rate_limits';
 import {
@@ -76,6 +77,17 @@ export const listTicketForResale = mutation({
       throwForbidden('You can only list your own tickets');
     if (!isValidTicketStatus(ticket.status))
       throwInvalidState('Only valid tickets can be listed for resale');
+
+    // An in-flight admin refund has already promised this seat back to the
+    // buyer (or may have committed to Stripe). Listing it lets resale sell a
+    // ticket the refund path is about to take, and finalization would then
+    // refund an already-refunded ticket. Fail closed until the claim is
+    // released or the refund applies.
+    if (hasRefundClaim(ticket)) {
+      throwConflict(
+        'This ticket is being refunded and cannot be listed for resale',
+      );
+    }
 
     // Resale settles by refunding the seller through the order that issued the
     // ticket. With no order, `deriveResaleSettlement` sees nothing owed and the
