@@ -523,10 +523,14 @@ describe('ticket transfers', () => {
       const f = await seedFixture();
       const recipientEmail = await emailOf(f.t, f.recipientId);
 
+      const before = await readTicket(f.t, f.ticketId);
       const transferId = await initiate(f, recipientEmail);
       vi.setSystemTime(new Date(AFTER_WINDOW));
       await activate(f.t, transferId);
-      expect((await readTicket(f.t, f.ticketId))?.userId).toBe(f.recipientId);
+      const afterFirstHop = await readTicket(f.t, f.ticketId);
+      expect(afterFirstHop?.userId).toBe(f.recipientId);
+      expect(afterFirstHop?.orderId).toBeUndefined();
+      expect(afterFirstHop?.qrCode).not.toBe(before?.qrCode);
 
       const onwardEmail = `onward-${Math.random().toString(36).slice(2, 8)}@example.com`;
       const onwardUserId = await f.t.mutation(
@@ -547,6 +551,11 @@ describe('ticket transfers', () => {
       expect(ticket?.userId).toBe(onwardUserId);
       expect(ticket?.pendingTransferId).toBeUndefined();
       expect(ticket?.status).toBe('valid');
+      // The second hop rotates the token again and still clears the order, so
+      // the first recipient's PDF is dead at the door too.
+      expect(ticket?.orderId).toBeUndefined();
+      expect(ticket?.qrCode).toBeTruthy();
+      expect(ticket?.qrCode).not.toBe(afterFirstHop?.qrCode);
       expect((await readTransfer(f.t, secondTransferId))?.status).toBe(
         'completed',
       );

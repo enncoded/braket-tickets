@@ -184,3 +184,25 @@ export const seedTicketWithoutOrder = testingMutation({
   handler: async (ctx, args) =>
     insertSeedTicket(ctx, {...args, status: 'valid', tier: 'regular'}),
 });
+
+/**
+ * Patches a ticket's status directly, to model a state production code reaches
+ * only by interleaving (a refunded ticket whose refund claim marker is still
+ * set). The production state machine has no transition that leaves those two
+ * fields inconsistent, so this helper is the only way to exercise the recovery
+ * ordering in `activateTransfer`.
+ *
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const setTicketStatusForTest = testingMutation({
+  args: {
+    ticketId: v.id('tickets'),
+    status: ticketStatusValidator,
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    /* eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test helper: forces an intentionally inconsistent ticket state (status vs refund claim marker) that production only reaches through interleaving. */
+    await ctx.db.patch('tickets', args.ticketId, {status: args.status});
+    return null;
+  },
+});

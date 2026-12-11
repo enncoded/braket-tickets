@@ -247,4 +247,27 @@ describe('processStripeRefund', () => {
       connectedAccountNetCents: -4750,
     });
   });
+
+  it('applies a succeeded refund without fee fields when the balance transaction read fails', async () => {
+    const t = convexTest();
+    refundsCreateMock.mockResolvedValueOnce({
+      id: 're_committed_no_balance',
+      balance_transaction: null,
+    });
+    // Every retrieve attempt fails, so the action must not throw after the
+    // refund has already committed at Stripe.
+    refundsRetrieveMock.mockRejectedValue(new Error('stripe retrieve failed'));
+
+    const result = await t.action(internal.stripe.actions.processStripeRefund, {
+      paymentIntentId: 'pi_committed_no_balance',
+      amountCents: 5000,
+      idempotencyKey: 'stripe-refund-no-balance-key',
+    });
+
+    expect(result).toEqual({
+      success: true,
+      refundId: 're_committed_no_balance',
+    });
+    expect(refundsCreateMock).toHaveBeenCalledTimes(1);
+  });
 });

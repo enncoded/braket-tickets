@@ -363,14 +363,9 @@ export const activateTransfer = internalMutation({
       return {outcome: 'skipped' as const};
     }
 
-    // A refund is committed to Stripe for this ticket. Moving it now would
-    // leave the recipient holding a seat the buyer was paid back for. Skip
-    // instead of reversing: if Stripe rejected the refund, the marker is
-    // cleared and a later activation proceeds normally.
-    if (ticket.refundInProgressAt !== undefined) {
-      return {outcome: 'skipped' as const};
-    }
-
+    // A ticket the refund path already took (refunded/used/expired) reverses
+    // the transfer before the claim marker is consulted, so no stale marker can
+    // keep it pending forever.
     if (!isValidTicketStatus(ticket.status)) {
       assertValidTransferTransition(transfer.status, 'reversed');
       await ctx.db.patch(
@@ -380,6 +375,13 @@ export const activateTransfer = internalMutation({
       );
       await ctx.db.patch('tickets', ticket._id, {pendingTransferId: undefined});
       return {outcome: 'reversed' as const};
+    }
+
+    // Checked after the status: a refunded/used/expired ticket reverses even
+    // while its claim marker is still set (e.g. a webhook refund the claim did
+    // not clear), so a stale marker cannot keep the transfer pending forever.
+    if (ticket.refundInProgressAt !== undefined) {
+      return {outcome: 'skipped' as const};
     }
 
     const [recipient, event] = await Promise.all([

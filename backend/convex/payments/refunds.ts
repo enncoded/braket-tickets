@@ -54,25 +54,6 @@ const orderFinancialResultValidator = v.object({
   processorFeeCents: v.number(),
 });
 
-async function releaseClaimAfterStripeFailure(
-  ctx: ActionCtx,
-  ticketIds: Id<'tickets'>[],
-): Promise<void> {
-  try {
-    await ctx.runMutation(internal.payments.refunds.releaseRefundTickets, {
-      ticketIds,
-    });
-  } catch (error) {
-    // The marker keeps the ticket from changing hands, which is the safe
-    // direction, but it also blocks check-in until someone clears it by hand.
-    logger.error(
-      'payments',
-      'Failed to clear the pre-Stripe refund claim after Stripe rejected the refund; tickets stay locked against transfer activation',
-      {ticketIds, error},
-    );
-  }
-}
-
 async function executeAndApplyOrderRefund(
   ctx: ActionCtx,
   args: {
@@ -112,6 +93,7 @@ async function executeAndApplyOrderRefund(
       ticketIds: args.ticketIdsToRefund,
       expectedRefundedAmountCents: args.expectedRefundedAmountCents,
       eligibility: args.eligibility,
+      refundClaimKey: args.stripeIdempotencyKey,
     });
   }
 
@@ -130,9 +112,21 @@ async function executeAndApplyOrderRefund(
         stripeIdempotencyKey: args.stripeIdempotencyKey,
       });
     } catch (error) {
-      // Stripe did not commit, so the transfer this claim was guarding against
-      // is still safe to activate. Clear the marker and surface the failure.
-      await releaseClaimAfterStripeFailure(ctx, args.ticketIdsToRefund);
+      // Stripe may have committed the refund before the error surfaced (a
+      // network failure, a retry, or a failed balance-transaction read). Keep
+      // the claim: releasing it could let a transfer move a ticket whose
+      // refund is live. An operator verifies in Stripe and clears the marker by
+      // hand; the runbook has the exact steps.
+      logger.error(
+        'payments',
+        `Refund claim held after a Stripe error on order ${args.orderId}; verify in Stripe whether refund ${args.stripeIdempotencyKey} committed, then clear tickets.refundInProgressAt and refundClaimKey by hand if it did not`,
+        {
+          orderId: args.orderId,
+          ticketIds: args.ticketIdsToRefund,
+          stripeIdempotencyKey: args.stripeIdempotencyKey,
+          error,
+        },
+      );
       throw error;
     }
   }
@@ -237,17 +231,22 @@ export const claimRefundTickets = internalMutation({
     ticketIds: v.array(v.id('tickets')),
     expectedRefundedAmountCents: v.number(),
     eligibility: refundTicketEligibilityValidator,
+    refundClaimKey: v.string(),
   },
   returns: v.null(),
   handler: async (ctx, args) => claimTicketsForRefund(ctx, args),
 });
 
 /**
- * Clear the pre-Stripe marker when Stripe rejected the refund, so a later
- * transfer activation proceeds normally.
+ * Clear the pre-Stripe marker when its attempt never committed to Stripe
+ * (definite rejection, or an operator clearing after checking Stripe by hand).
+ * Only a matching `refundClaimKey` is cleared.
  */
 export const releaseRefundTickets = internalMutation({
-  args: {ticketIds: v.array(v.id('tickets'))},
+  args: {
+    ticketIds: v.array(v.id('tickets')),
+    refundClaimKey: v.string(),
+  },
   returns: v.null(),
   handler: async (ctx, args) => releaseRefundClaim(ctx, args),
 });
