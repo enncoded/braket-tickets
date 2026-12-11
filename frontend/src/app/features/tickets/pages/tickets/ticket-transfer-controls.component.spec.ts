@@ -12,6 +12,7 @@ import {
   type TicketTransferConfirmation,
 } from './ticket-transfer-controls.component';
 import {TicketTransferControlsHarness} from './ticket-transfer-controls.component.harness';
+import {ticketTransferUndoWindowMinutes} from '@shared/domain/ticket-transfer';
 import {
   type PendingTicketTransfer,
   type Ticket,
@@ -141,6 +142,18 @@ describe('TicketTransferControlsComponent', () => {
     expect(host.confirmed).toBe(1);
     await harness.clickCancelConfirmation();
     expect(host.cleared).toBe(1);
+  });
+
+  it('derives the undo-window copy from the shared constant', async () => {
+    host.isOpen.set(true);
+    host.confirmation.set({
+      ticketId: 'T1',
+      recipientEmail: 'friend@example.com',
+    });
+    fixture.detectChanges();
+
+    const text = await harness.getConfirmationText();
+    expect(text).toContain(`${ticketTransferUndoWindowMinutes()} minutes`);
   });
 
   it('ignores a confirmation for a different ticket', async () => {

@@ -8,6 +8,7 @@ import {
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
+import {ticketTransferUndoWindowMinutes} from '@shared/domain/ticket-transfer';
 
 import {
   type PendingTicketTransfer,
@@ -91,7 +92,7 @@ export function transferValidateButtonId(ticketId: string): string {
       </div>
     } @else if (isOpen()) {
       <div
-        class="animate-in fade-in slide-in-from-bottom-2 relative mt-4 w-full overflow-hidden rounded-xl border border-primary/25 bg-card/95 text-left shadow-[0_18px_50px_hsl(var(--primary)/0.12)] duration-200 dark:bg-card/85"
+        class="animate-in fade-in slide-in-from-bottom-2 relative mt-4 w-full overflow-hidden rounded border border-primary/25 bg-card/95 text-left duration-200 dark:bg-card/85"
         data-testid="transfer-panel"
         role="region"
         aria-label="Transfer ticket"
@@ -112,8 +113,8 @@ export function transferValidateButtonId(ticketId: string): string {
                 Transfer ticket
               </p>
               <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Send this ticket to another member. It stays yours for ten
-                minutes, and you can undo until then.
+                Send this ticket to another member. It stays yours for
+                {{ undoWindowMinutes }} minutes, and you can undo until then.
               </p>
             </div>
           </div>
@@ -143,7 +144,7 @@ export function transferValidateButtonId(ticketId: string): string {
             />
             @if (hasError()) {
               <p
-                class="rounded border border-destructive/30 bg-destructive/10 px-3 py-2 font-mono text-2xs leading-relaxed text-destructive"
+                class="rounded border border-destructive/30 bg-destructive/10 px-3 py-2 font-mono text-2xs leading-relaxed text-destructive-text"
                 data-testid="transfer-error"
                 [id]="errorId()"
                 role="alert"
@@ -177,8 +178,9 @@ export function transferValidateButtonId(ticketId: string): string {
                       Send this ticket to
                       <span class="font-medium break-all text-foreground">{{
                         confirmation()?.recipientEmail
-                      }}</span>? It stays yours for ten minutes. After that it
-                      moves to them and your current QR code stops working.
+                      }}</span>? It stays yours for {{ undoWindowMinutes }}
+                      minutes. After that it moves to them and your current QR
+                      code stops working.
                     </p>
                   </div>
                 </div>
@@ -284,6 +286,9 @@ export class TicketTransferControlsComponent {
   readonly undoRequested = output<PendingTicketTransfer>();
 
   readonly hasError = computed(() => this.error() !== null);
+
+  /** Derived from `TICKET_TRANSFER_UNDO_WINDOW_MS` so copy cannot drift. */
+  readonly undoWindowMinutes = ticketTransferUndoWindowMinutes();
 
   readonly isConfirming = computed(
     () => this.confirmation()?.ticketId === this.ticket()._id,

@@ -239,19 +239,19 @@ export class TicketsComponent {
     );
   }
 
-  openTransferFlow(ticketId: string): void {
+  openTransferFlow(ticketId: Id<'tickets'>): void {
     if (this.isTransferBusy()) return;
     this.resaleConfirmationTicketId.set(null);
     this.transfer.open(ticketId);
     this.focusTransferEmailInput(ticketId);
   }
 
-  closeTransferFlow(ticketId: string): void {
+  closeTransferFlow(ticketId: Id<'tickets'>): void {
     this.transfer.close(ticketId);
     this.focusTransferTrigger(ticketId);
   }
 
-  validateTransferRecipient(ticketId: string): void {
+  validateTransferRecipient(ticketId: Id<'tickets'>): void {
     this.transfer.validateRecipient(ticketId);
     this.focusTransferConfirmButton(ticketId);
   }
@@ -261,7 +261,7 @@ export class TicketsComponent {
     this.focusTransferValidateButton(ticketId);
   }
 
-  confirmTransferTicket(ticketId: string): void {
+  confirmTransferTicket(ticketId: Id<'tickets'>): void {
     void this.transfer.start(ticketId).then(() => {
       if (this.transfer.flowTicketId() !== ticketId) {
         this.focusTransferTrigger(ticketId);
@@ -373,7 +373,7 @@ export class TicketsComponent {
     return ticket.resaleSellerSettlement !== undefined;
   }
 
-  openResaleListingFlow(ticketId: string) {
+  openResaleListingFlow(ticketId: Id<'tickets'>) {
     if (this.isListingForResale() !== null || this.getResaleInfo(ticketId))
       return;
     this.transfer.close(ticketId);

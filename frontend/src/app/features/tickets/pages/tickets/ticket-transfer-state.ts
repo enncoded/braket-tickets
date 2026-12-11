@@ -44,11 +44,11 @@ export class TicketTransferState {
     this.destroyRef.onDestroy(() => this.stopNowTicker());
   }
 
-  email(ticketId: string): string {
+  email(ticketId: Id<'tickets'>): string {
     return this.emailByTicketId().get(ticketId) ?? '';
   }
 
-  updateEmail(ticketId: string, email: string): void {
+  updateEmail(ticketId: Id<'tickets'>, email: string): void {
     this.emailByTicketId.update((current) => {
       const next = new Map(current);
       next.set(ticketId, email);
@@ -64,7 +64,7 @@ export class TicketTransferState {
     this.confirmation.set(null);
   }
 
-  validateRecipient(ticketId: string): void {
+  validateRecipient(ticketId: Id<'tickets'>): void {
     const email = this.email(ticketId).trim();
     if (!email) {
       this.setError(ticketId, 'Enter a recipient email.');
@@ -74,10 +74,13 @@ export class TicketTransferState {
       this.setError(ticketId, 'Enter a valid email address.');
       return;
     }
+    // The confirmation replaces the error row; clearing it here means a
+    // previous send failure cannot sit under a panel that says "confirm".
+    this.clearError();
     this.confirmation.set({ticketId, recipientEmail: email});
   }
 
-  async start(ticketId: string): Promise<void> {
+  async start(ticketId: Id<'tickets'>): Promise<void> {
     const confirmation = this.confirmation();
     if (
       !confirmation ||
@@ -91,7 +94,7 @@ export class TicketTransferState {
     this.clearError();
     try {
       await this.paymentService.initiateTransfer(
-        ticketId as Id<'tickets'>,
+        ticketId,
         confirmation.recipientEmail,
       );
       this.confirmation.set(null);
@@ -139,13 +142,13 @@ export class TicketTransferState {
     }
   }
 
-  open(ticketId: string): void {
+  open(ticketId: Id<'tickets'>): void {
     this.flowTicketId.set(ticketId);
     this.confirmation.set(null);
     this.clearError();
   }
 
-  close(ticketId: string): void {
+  close(ticketId: Id<'tickets'>): void {
     if (this.isTransferringTicket() === ticketId) return;
     if (this.flowTicketId() === ticketId) {
       this.flowTicketId.set(null);
