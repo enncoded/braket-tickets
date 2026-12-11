@@ -3203,6 +3203,12 @@ export declare const api: {
         { ticketId: Id<"tickets"> },
         Id<"ticket_transfers"> | null
       >;
+      getTicketScanTokenForTest: FunctionReference<
+        "query",
+        "public",
+        { ticketId: Id<"tickets"> },
+        string | null
+      >;
     };
     trust_links: {
       seedTrustLink: FunctionReference<
