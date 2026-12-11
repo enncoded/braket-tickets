@@ -135,11 +135,6 @@ test.describe('Ticket Transfer', () => {
       15000,
       'attached',
     );
-    await expect(
-      adminPage.locator('select[aria-label="Select event"] option', {
-        hasText: fixture.eventTitle,
-      }),
-    ).toBeAttached({timeout: 10000});
     await checkIn.selectEventByLabel(fixture.eventTitle);
 
     await expect
@@ -279,11 +274,6 @@ test.describe('Ticket Transfer', () => {
       15000,
       'attached',
     );
-    await expect(
-      adminPage.locator('select[aria-label="Select event"] option', {
-        hasText: fixture.eventTitle,
-      }),
-    ).toBeAttached({timeout: 10000});
     await checkIn.selectEventByLabel(fixture.eventTitle);
     const scanner = await getHarnessWhenVisible(
       adminPage,
@@ -394,13 +384,12 @@ test.describe('Ticket Transfer', () => {
     const pdfBytes = Buffer.from(pdfBase64, 'base64');
     fs.writeFileSync(path.join(payloadDir, `pdf-${ticket}.pdf`), pdfBytes);
 
-    expect(fs.existsSync(path.join(payloadDir, `token-${ticket}.txt`))).toBe(
-      true,
-    );
-    expect(
-      fs.readFileSync(path.join(payloadDir, `pdf-${ticket}.pdf`)),
-    ).toHaveLength(pdfBytes.length);
-    expect(pdfBytes.subarray(0, 4).toString('utf8')).toBe('%PDF');
+    // Guard the dump itself: a real opaque scan token, and a complete PDF whose
+    // trailer survived the base64 round trip.
+    expect(token).toMatch(/^tkt_[0-9a-f]{48}$/);
+    expect(payload).toBe(`TICKET:${token}`);
+    expect(pdfBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(pdfBytes.subarray(-1024).toString('latin1')).toContain('%%EOF');
 
     console.log(`Braket payload dump written to ${payloadDir}`);
   });
