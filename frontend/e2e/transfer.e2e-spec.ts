@@ -96,6 +96,9 @@ test.describe('Ticket Transfer', () => {
     await expect
       .poll(() => card.getTransferConfirmationText(), {timeout: 10000})
       .toContain(recipientEmail);
+    await expect
+      .poll(() => card.getTransferConfirmationText(), {timeout: 10000})
+      .not.toContain('Transfer Recipient');
 
     await card.clickConfirmTransfer();
 
