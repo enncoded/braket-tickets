@@ -6187,12 +6187,7 @@ export declare const internal: {
         "action",
         "internal",
         {},
-        {
-          completed: number;
-          failed: number;
-          reversed: number;
-          skipped: number;
-        }
+        { completed: number; failed: number; reversed: number; skipped: number }
       >;
     };
   };

@@ -11,6 +11,7 @@ import {
 } from '../_generated/server';
 import {lookupUserByNormalizedEmail, requireUser} from '../lib/auth_identity';
 import {canPurchaseEventForUser, loadEventOrThrow} from '../lib/access';
+import {hasEventEnded} from '../lib/timezone';
 import {rateLimiter} from '../lib/rate_limits';
 import {normalizeEmail, validateEmail} from '../lib/validation';
 import {logger} from '../lib/logger';
@@ -109,7 +110,6 @@ async function loadTransferableTicketOrThrow(
  *
  * @param ticketId - The sender's ticket.
  * @param recipientEmail - The recipient's account email.
- * @returns The new transfer's id.
  */
 export const initiateTransfer = mutation({
   args: {
@@ -135,9 +135,13 @@ export const initiateTransfer = mutation({
       senderId,
     );
     const event = await loadEventOrThrow(ctx, ticket.eventId);
+    if (hasEventEnded(event)) {
+      throwConflict('This event has already ended');
+    }
 
     // Resale and transfer are two ways to hand the same ticket over. Letting the
-    // two settlement paths interleave is how a ticket ends up with no owner.
+    // two settlement paths interleave is how two people end up holding the same
+    // seat.
     const activeListing = await findActiveListingForTicket(ctx.db, ticket._id);
     if (activeListing) {
       throwConflict('This ticket is listed for resale');
@@ -218,8 +222,6 @@ export const initiateTransfer = mutation({
  * transfer row. Nothing else needs restoring: no second roster patch and no
  * order re-attachment. The scheduled activation still fires; it sees a terminal
  * status and does nothing.
- *
- * @param transferId - The pending transfer to reverse.
  */
 export const undoTransfer = mutation({
   args: {transferId: v.id('ticket_transfers')},
@@ -325,9 +327,10 @@ export const getMyPendingTransfers = query({
  * why a refund during the window needs no transfer-specific handling.
  *
  * The QR token is rotated on the way in, so the sender's downloaded PDF stops
- * resolving at the door. `orderId` and `guestSessionId` are cleared because the
- * ticket is no longer tied to the sender's purchase, and the fail-closed refund
- * guard depends on that.
+ * resolving at the door. `orderId` is kept so the recipient can resell, and the
+ * refund paths tell the ticket apart from the order owner's own tickets by
+ * `userId`. `guestSessionId` is cleared because the recipient is a registered
+ * user, not the sender's guest session.
  *
  * @internal
  */
@@ -373,7 +376,6 @@ export const activateTransfer = internalMutation({
     await ctx.db.patch('tickets', ticket._id, {
       userId: transfer.recipientId,
       qrCode: generateTicketScanCode(),
-      orderId: undefined,
       guestSessionId: undefined,
       pendingTransferId: undefined,
       ...buildTicketRosterProjection({

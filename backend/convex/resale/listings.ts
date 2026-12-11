@@ -101,7 +101,6 @@ export const listTicketForResale = mutation({
     // Check the event hasn't ended (honors endDate for overnight events)
     if (hasEventEnded(event)) throwInvalidState('Event has already occurred');
 
-    // Check for an existing active listing (listed or pending)
     const existingListing = await findActiveListingForTicket(
       ctx.db,
       args.ticketId,

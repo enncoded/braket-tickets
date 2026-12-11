@@ -6,6 +6,7 @@ import {
   estimateRefundedAmountForTicketCount,
 } from './refunds';
 import {loadOrderFinancial} from '../orders/financial_reporting';
+import {isTicketHeldByOrderOwner} from '../orders/access';
 import {
   isRefundedTicketStatus,
   isUsedTicketStatus,
@@ -97,6 +98,16 @@ export async function getSingleTicketRefundInfo(
       reason: 'Order has no refundable tickets',
     };
   }
+  // A transfer keeps `orderId` so the recipient can resell, but the ticket is
+  // held by the recipient. Refunding it would pay the original buyer back for
+  // a seat somebody else now holds.
+  if (!isTicketHeldByOrderOwner(ticket, order)) {
+    return {
+      refundAmount: 0,
+      canRefund: false,
+      reason: 'Ticket was transferred to another user',
+    };
+  }
   const financial = await loadOrderFinancial(ctx.db, order._id);
   if (!financial) {
     return {
@@ -144,9 +155,15 @@ export async function getRefundableAmountForOrder(
   if (!order) throwNotFound('Order');
 
   const tickets = await getOrderTickets(ctx, orderId);
-  const totalTicketCount = tickets.length;
-  const validTicketCount = tickets.filter((ticket) =>
-    isValidTicketStatus(ticket.status),
+  // The order's quantity is the denominator, not the number of rows still
+  // attached. A transfer keeps `orderId` so the recipient can resell, so the
+  // transferred ticket is still in this read but is no longer the order
+  // owner's to refund.
+  const totalTicketCount = order.quantity;
+  const validTicketCount = tickets.filter(
+    (ticket) =>
+      isValidTicketStatus(ticket.status) &&
+      isTicketHeldByOrderOwner(ticket, order),
   ).length;
 
   return {

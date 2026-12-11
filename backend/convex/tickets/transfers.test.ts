@@ -329,6 +329,17 @@ describe('ticket transfers', () => {
 
       await expect(initiate(f, 'not-an-email')).rejects.toThrow(/invalid/i);
     });
+
+    it('refuses a ticket for an event that has already ended', async () => {
+      const f = await seedFixture();
+      const recipientEmail = await emailOf(f.t, f.recipientId);
+
+      vi.setSystemTime(new Date('2030-06-02T12:00:00.000Z'));
+
+      await expect(initiate(f, recipientEmail)).rejects.toThrow(
+        /already ended/i,
+      );
+    });
   });
 
   describe('undoTransfer', () => {
@@ -382,7 +393,7 @@ describe('ticket transfers', () => {
   });
 
   describe('activateTransfer', () => {
-    it('moves ownership, rotates the scan token and detaches the order', async () => {
+    it('moves ownership, rotates the scan token and keeps the order for resale', async () => {
       const f = await seedFixture();
       const recipientEmail = await emailOf(f.t, f.recipientId);
       const before = await readTicket(f.t, f.ticketId);
@@ -396,7 +407,7 @@ describe('ticket transfers', () => {
 
       const ticket = await readTicket(f.t, f.ticketId);
       expect(ticket?.userId).toBe(f.recipientId);
-      expect(ticket?.orderId).toBeUndefined();
+      expect(ticket?.orderId).toBe(f.orderId);
       expect(ticket?.guestSessionId).toBeUndefined();
       expect(ticket?.pendingTransferId).toBeUndefined();
       expect(ticket?.status).toBe('valid');
@@ -661,6 +672,21 @@ describe('ticket transfers', () => {
           ticketId: compedTicketId,
         }),
       ).rejects.toThrow(/not issued through a purchase/i);
+    });
+
+    it('lets the recipient list a transferred ticket for resale', async () => {
+      const f = await seedFixture({resaleEnabled: true});
+      const recipientEmail = await emailOf(f.t, f.recipientId);
+
+      const transferId = await initiate(f, recipientEmail);
+      vi.setSystemTime(new Date(AFTER_WINDOW));
+      await activate(f.t, transferId);
+
+      const listingId = await asRecipient(f).mutation(
+        api.resale.listings.listTicketForResale,
+        {ticketId: f.ticketId},
+      );
+      expect(listingId).toBeTruthy();
     });
   });
 });

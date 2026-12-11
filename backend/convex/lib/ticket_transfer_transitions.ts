@@ -39,9 +39,6 @@ const LEGAL_TICKET_TRANSFER_TRANSITIONS: Readonly<
   reversed: new Set<TicketTransferStatus>(),
 };
 
-/**
- * Throw if `from → to` is not a permitted ticket-transfer status transition.
- */
 export function assertValidTransferTransition(
   from: TicketTransferStatus,
   to: TicketTransferStatus,

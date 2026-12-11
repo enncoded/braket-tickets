@@ -507,12 +507,11 @@ const schemaTables = {
     trustViaOrganizerId: v.optional(v.id('organizers')),
   })
     .index('by_ticket', ['ticketId'])
-    // The sender's undo-window list, which is the only sender-side read and is
-    // always filtered to `pending`.
+    // The sender's undo-window list, always filtered to `pending`.
     .index('by_sender_and_status', ['senderId', 'status'])
     .index('by_recipient', ['recipientId'])
-    // Drives the scheduled activation and the safety-net cron: pending rows
-    // ordered by the moment they become due.
+    // Drives the safety-net cron: pending rows ordered by the moment they
+    // become due.
     .index('by_status_and_activateAt', ['status', 'activateAt']),
 
   /**

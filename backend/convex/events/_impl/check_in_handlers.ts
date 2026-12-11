@@ -437,7 +437,8 @@ export async function checkIn(
     }
 
     // A ticket in a transfer's undo window is about to change hands. Checking it
-    // in first would sell the recipient an entry that is already used.
+    // in first would mark it used, and activation would then reverse a transfer
+    // the sender already walked somebody in for.
     if (ticket.pendingTransferId) {
       return failCheckIn({
         message:

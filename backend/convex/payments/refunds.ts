@@ -28,6 +28,7 @@ import {
   type StoredProcessorRefundResult,
 } from '../lib/payments/refund_processing';
 import {loadOrderFinancial} from '../lib/orders/financial_reporting';
+import {isTicketHeldByOrderOwner} from '../lib/orders/access';
 import {
   isRefundedTicketStatus,
   isValidTicketStatus,
@@ -276,7 +277,11 @@ export const refund = action({
       },
     );
     const ticketIdsToRefund = tickets
-      .filter((ticket) => isValidTicketStatus(ticket.status))
+      .filter(
+        (ticket) =>
+          isValidTicketStatus(ticket.status) &&
+          isTicketHeldByOrderOwner(ticket, order),
+      )
       .map((ticket) => ticket._id);
     const nextRefundedAmountCents = Math.min(
       order.amountCents,
@@ -349,24 +354,27 @@ export const forceRefundAll = action({
       },
     );
 
-    // A transfer clears `orderId` when it activates, so the transferred ticket is
-    // simply absent from this read. Refunding the whole order would then hand
-    // money back for a seat a different user now holds, with no ticket left in
-    // the order to invalidate. Fail closed: the transfer has to be undone, or the
-    // refund scoped to the tickets that are still here.
-    if (tickets.length < order.quantity) {
+    // A transfer keeps `orderId` so the recipient can resell, but the ticket is
+    // held by the recipient. Refunding the whole order would hand money back for
+    // a seat a different user now holds, with no ticket left in the order to
+    // invalidate. Fail closed: the transfer has to be undone, or the refund
+    // scoped to the tickets still held by the order owner.
+    const ownerHeldTickets = tickets.filter((ticket) =>
+      isTicketHeldByOrderOwner(ticket, order),
+    );
+    if (ownerHeldTickets.length < order.quantity) {
       logger.error(
         'payments',
-        `forceRefundAll: order ${orderId} holds ${tickets.length} of ${order.quantity} tickets; refusing to refund a detached ticket set`,
+        `forceRefundAll: order ${orderId} holds ${ownerHeldTickets.length} of ${order.quantity} tickets for its owner; refusing to refund a detached ticket set`,
       );
       throwInvalidState(
         ErrorMessages.INVALID_STATE(
-          `order has ${tickets.length} of ${order.quantity} tickets, so its ticket set is incomplete`,
+          `order has ${ownerHeldTickets.length} of ${order.quantity} tickets held by its owner, so its ticket set is incomplete`,
         ),
       );
     }
 
-    const ticketIdsToRefund = tickets
+    const ticketIdsToRefund = ownerHeldTickets
       .filter((ticket) => !isRefundedTicketStatus(ticket.status))
       .map((ticket) => ticket._id);
 
@@ -374,13 +382,13 @@ export const forceRefundAll = action({
       internal.payments.refunds.getOrderFinancialInternal,
       {orderId},
     );
-    const refundedTicketCount = tickets.filter((ticket) =>
+    const refundedTicketCount = ownerHeldTickets.filter((ticket) =>
       isRefundedTicketStatus(ticket.status),
     ).length;
     const inferredRefundedAmount = estimateRefundedAmountForTicketCount({
       totalAmount: order.amountCents,
       refundedTicketCount,
-      totalTicketCount: tickets.length,
+      totalTicketCount: order.quantity,
     });
     const existingRefundedAmount =
       financial?.refundedAmountCents ?? inferredRefundedAmount;

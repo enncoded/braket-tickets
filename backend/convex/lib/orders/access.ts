@@ -42,6 +42,24 @@ export function assertOrderOwnedByIdentity(
   }
 }
 
+/**
+ * Whether a ticket is still held by the owner of the order that issued it.
+ *
+ * A transfer keeps `orderId` so the recipient can resell, but moves `userId`
+ * (and clears `guestSessionId`) to the recipient. Refund paths use this to
+ * tell an order's own tickets from tickets that have moved to another holder.
+ */
+export function isTicketHeldByOrderOwner(
+  ticket: Pick<Doc<'tickets'>, 'userId' | 'guestSessionId'>,
+  order: Pick<Doc<'ticket_orders'>, 'userId' | 'guestSessionId'>,
+): boolean {
+  if (order.userId) return ticket.userId === order.userId;
+  if (order.guestSessionId) {
+    return ticket.guestSessionId === order.guestSessionId;
+  }
+  return false;
+}
+
 export async function requireGuestCheckoutAccess(
   ctx: Pick<QueryCtx, 'db'>,
   order: Doc<'ticket_orders'>,

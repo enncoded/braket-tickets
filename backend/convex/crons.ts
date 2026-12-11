@@ -155,10 +155,8 @@ crons.interval(
 /**
  * Activate Overdue Ticket Transfers
  *
- * Runs every 5 minutes to finish any `pending` transfer whose `activateAt` has
- * passed. `initiateTransfer` schedules the activation itself; this is the escape
- * hatch for a scheduled job that died, which would otherwise leave the ticket
- * stuck with a sender who has already given it away.
+ * The escape hatch for a scheduled job that died, which would otherwise leave
+ * the ticket stuck with a sender who has already given it away.
  *
  * @see convex/tickets/transfers.ts - processDueTransfers for implementation
  */
