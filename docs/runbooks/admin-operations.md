@@ -58,7 +58,7 @@ These are the current check-in failure messages:
 
 `This ticket is being refunded` means an admin refund is committed to Stripe for this ticket and it is about to be invalidated. Do not admit it; the attendee should contact support.
 
-Seeded dev/staging tickets written before the QR scan-token change carry a `demo-qr-*` code. That value is neither a scan token nor a valid ticket id, so those rows refuse to scan. Reseed the deployment before testing scans in dev or staging; production never wrote `qrCode`, so its older tickets still resolve by ticket id.
+Seeded dev/staging tickets written before the QR scan-token change carry a `demo-qr-*` code in `qrCode`. The scanner still resolves them through `by_qrCode` because it matches the raw value, but the value is guessable. Production never wrote `qrCode`, so its older tickets resolve by ticket id and need no reseed. Reseed dev/staging when you need real unguessable `tkt_*` tokens for scan testing.
 
 `Ticket not found` and `Guest ticket not found` are returned uniformly when
 either the record truly does not exist, the caller lacks scan authority for

@@ -48,6 +48,7 @@ import {
 import {loadOrderFinancial} from '../../lib/orders/financial_reporting';
 import {ORDER_RELEASE_GRACE_MS} from '../../lib/constants';
 import {logger} from '../../lib/logger';
+import {batchGetDocuments} from '../../lib/batch_utils';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
 type CheckoutFailureStage =
@@ -1009,6 +1010,7 @@ export async function applyExternalRefundHandler(
     await ctx.db.patch('tickets', ticket._id, {
       status: 'refunded',
       refundInProgressAt: undefined,
+      refundClaimKey: undefined,
       ...buildTicketRosterProjection({
         ticketId: ticket._id,
         status: 'refunded',
@@ -1017,6 +1019,35 @@ export async function applyExternalRefundHandler(
         checkedInByName: ticket.rosterCheckedInByName ?? null,
       }),
     });
+  }
+
+  // The refund has committed for every requested ticket, so no claim should
+  // outlive this mutation. Clear the marker on requested ids that were not
+  // marked refunded (already refunded on a retry, skipped as inactive, or no
+  // longer in the order). Leaving a marker behind would block check-in and
+  // transfer activation on a ticket the refund already accounts for.
+  if (args.ticketIdsToRefund) {
+    const refundedTicketIds = new Set(
+      ticketsToRefund.map((ticket) => ticket._id),
+    );
+    const requestedTickets = await batchGetDocuments(
+      ctx,
+      'tickets',
+      args.ticketIdsToRefund,
+    );
+    for (const [ticketId, ticket] of requestedTickets) {
+      if (refundedTicketIds.has(ticketId)) continue;
+      if (
+        ticket.refundInProgressAt === undefined &&
+        ticket.refundClaimKey === undefined
+      ) {
+        continue;
+      }
+      await ctx.db.patch('tickets', ticketId, {
+        refundInProgressAt: undefined,
+        refundClaimKey: undefined,
+      });
+    }
   }
 
   let event =

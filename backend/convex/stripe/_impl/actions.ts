@@ -845,6 +845,12 @@ export async function processStripeRefundImpl(
       readOptions,
     );
   }
+  // The refund has already committed. A missing balance transaction must not
+  // fail the action: apply the refund without fee fields and let the settlement
+  // enrich them later from the webhook.
+  if (!balanceTransaction) {
+    return {success: true, refundId: refund.id};
+  }
   const ledgerFields =
     extractBalanceTransactionLedgerFields(balanceTransaction);
 
@@ -861,7 +867,7 @@ async function retrieveRefundBalanceTransaction(
   stripe: Stripe,
   refundId: string,
   requestOptions: Stripe.RequestOptions | undefined,
-): Promise<Stripe.BalanceTransaction> {
+): Promise<Stripe.BalanceTransaction | null> {
   try {
     return await withRetry(
       async () => {
@@ -891,15 +897,15 @@ async function retrieveRefundBalanceTransaction(
       },
     );
   } catch (error: unknown) {
-    logger.warn('stripe', 'Refund balance transaction unavailable', {
-      refundId,
-      error,
-    });
-    throwInvalidState(
-      ErrorMessages.INVALID_STATE(
-        'refund balance transaction is not available yet',
-      ),
+    // The refund itself succeeded; only the fee enrichment failed. Returning
+    // null lets the caller apply the refund without fee fields instead of
+    // throwing after money has moved (and leaving the refund claim unclear).
+    logger.warn(
+      'stripe',
+      'Refund succeeded but balance transaction is unavailable; applying without fee fields',
+      {refundId, error},
     );
+    return null;
   }
 }
 

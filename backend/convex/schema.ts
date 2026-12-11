@@ -457,6 +457,13 @@ const schemaTables = {
      * `applyExternalRefund` clears it when the ticket turns `refunded`.
      */
     refundInProgressAt: v.optional(v.number()),
+    /**
+     * The Stripe idempotency key of the refund attempt that owns
+     * `refundInProgressAt`. A second attempt with a different key fails closed
+     * instead of piggybacking on the first; release clears only a matching key,
+     * so an overlapping refund cannot clear another attempt's claim.
+     */
+    refundClaimKey: v.optional(v.string()),
     checkedInAt: v.optional(v.number()), // Timestamp
     checkedInBy: v.optional(v.id('users')), // Admin who checked in
     rosterAttendeeName: v.optional(v.string()),

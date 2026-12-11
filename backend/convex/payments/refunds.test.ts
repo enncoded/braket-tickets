@@ -3,7 +3,6 @@ import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {convexTest} from '../setup.testing';
 import {TICKET_TRANSFER_UNDO_WINDOW_MS} from '../lib/ticket_transfer_transitions';
-import {addMember, authz} from '../lib/authz';
 
 const START = Date.parse('2030-05-01T12:00:00.000Z');
 /** Past the undo window, the moment activation becomes legal. */
@@ -217,17 +216,16 @@ async function seedPendingTransferOrder(
 async function seedScanner(
   t: TestCtx,
   organizerId: Id<'organizers'>,
+  grantedBy: Id<'users'>,
 ): Promise<Id<'users'>> {
   const scannerId = await t.mutation(api.testing.users.createUserDirectly, {
     name: 'Door',
     email: `door-${Math.random().toString(36).slice(2, 8)}@example.com`,
   });
-  await t.run(async (ctx) => {
-    await authz.assignRole(ctx, scannerId, 'community_scanner', {
-      type: 'organizer',
-      id: organizerId,
-    });
-    await addMember(ctx, scannerId, organizerId);
+  await t.mutation(api.testing.communities.seedCommunityScanner, {
+    userId: scannerId,
+    organizerId,
+    grantedBy,
   });
   return scannerId;
 }
@@ -355,6 +353,7 @@ describe('refund claim serialization against transfer activation', () => {
         ticketIds: [ticketId],
         expectedRefundedAmountCents: 0,
         eligibility: 'valid',
+        refundClaimKey: 'refund-claim-key-a',
       }),
     ).rejects.toThrow(/no longer part of this order/i);
 
@@ -379,6 +378,7 @@ describe('refund claim serialization against transfer activation', () => {
       ticketIds: [ticketId],
       expectedRefundedAmountCents: 0,
       eligibility: 'valid',
+      refundClaimKey: 'refund-claim-key-a',
     });
     expect((await readTicket(f.t, ticketId))?.refundInProgressAt).toBeDefined();
 
@@ -428,10 +428,12 @@ describe('refund claim serialization against transfer activation', () => {
       ticketIds: [ticketId],
       expectedRefundedAmountCents: 0,
       eligibility: 'valid',
+      refundClaimKey: 'refund-claim-key-a',
     });
     // The action's Stripe failure path calls this before rethrowing.
     await f.t.mutation(internal.payments.refunds.releaseRefundTickets, {
       ticketIds: [ticketId],
+      refundClaimKey: 'refund-claim-key-a',
     });
     expect(
       (await readTicket(f.t, ticketId))?.refundInProgressAt,
@@ -456,15 +458,167 @@ describe('refund claim serialization against transfer activation', () => {
       ticketIds: [ticketId],
       expectedRefundedAmountCents: 0,
       eligibility: 'valid',
+      refundClaimKey: 'refund-claim-key-a',
     });
 
-    const scannerId = await seedScanner(f.t, f.organizerId);
+    const scannerId = await seedScanner(f.t, f.organizerId, f.senderId);
     const scan = await f.t
       .withIdentity({subject: scannerId})
       .mutation(api.events.check_in.checkIn, {ticketId});
     expect(scan.success).toBe(false);
     expect(scan.message).toMatch(/being refunded/i);
     expect((await readTicket(f.t, ticketId))?.status).toBe('valid');
+  });
+
+  it('fails closed when the order refunded amount moved since preflight', async () => {
+    const f = await seedPendingTransferOrder(2);
+    const [, secondTicketId] = f.ticketIds;
+
+    // Another refund landed after the preflight read, so the amount the caller
+    // computed is stale. The claim must refuse rather than call Stripe.
+    await f.t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId: f.orderId,
+      refundedAmountCents: 2500,
+    });
+
+    await expect(
+      f.t.mutation(internal.payments.refunds.claimRefundTickets, {
+        orderId: f.orderId,
+        ticketIds: [secondTicketId!],
+        expectedRefundedAmountCents: 0,
+        eligibility: 'valid',
+        refundClaimKey: 'refund-claim-key-mismatch',
+      }),
+    ).rejects.toThrow(/refund state changed/i);
+
+    expect(
+      (await readTicket(f.t, secondTicketId!))?.refundInProgressAt,
+    ).toBeUndefined();
+  });
+
+  it('scopes overlapping claims by key and releases only the matching key', async () => {
+    const f = await seedPendingTransferOrder(1);
+    const ticketId = f.ticketIds[0]!;
+    vi.setSystemTime(new Date(AFTER_WINDOW));
+
+    await f.t.mutation(internal.payments.refunds.claimRefundTickets, {
+      orderId: f.orderId,
+      ticketIds: [ticketId],
+      expectedRefundedAmountCents: 0,
+      eligibility: 'valid',
+      refundClaimKey: 'refund-claim-key-a',
+    });
+
+    // A second refund attempt with a different key cannot share the ticket.
+    await expect(
+      f.t.mutation(internal.payments.refunds.claimRefundTickets, {
+        orderId: f.orderId,
+        ticketIds: [ticketId],
+        expectedRefundedAmountCents: 0,
+        eligibility: 'valid',
+        refundClaimKey: 'refund-claim-key-b',
+      }),
+    ).rejects.toThrow(/another refund is already in progress/i);
+
+    // Releasing the wrong key leaves the claim alone.
+    await f.t.mutation(internal.payments.refunds.releaseRefundTickets, {
+      ticketIds: [ticketId],
+      refundClaimKey: 'refund-claim-key-b',
+    });
+    const held = await readTicket(f.t, ticketId);
+    expect(held?.refundInProgressAt).toBeDefined();
+    expect(held?.refundClaimKey).toBe('refund-claim-key-a');
+
+    await expect(
+      f.t.mutation(internal.tickets.transfers.activateTransfer, {
+        transferId: f.transferId,
+      }),
+    ).resolves.toEqual({outcome: 'skipped'});
+
+    // Releasing the owning key recovers the ticket, so the transfer is not
+    // stuck pending forever.
+    await f.t.mutation(internal.payments.refunds.releaseRefundTickets, {
+      ticketIds: [ticketId],
+      refundClaimKey: 'refund-claim-key-a',
+    });
+    expect(
+      (await readTicket(f.t, ticketId))?.refundInProgressAt,
+    ).toBeUndefined();
+
+    await expect(
+      f.t.mutation(internal.tickets.transfers.activateTransfer, {
+        transferId: f.transferId,
+      }),
+    ).resolves.toEqual({outcome: 'completed'});
+    expect((await readTicket(f.t, ticketId))?.userId).toBe(f.recipientId);
+  });
+
+  it('reverses a refunded ticket even while its claim marker is still set', async () => {
+    const f = await seedPendingTransferOrder(1);
+    const ticketId = f.ticketIds[0]!;
+    vi.setSystemTime(new Date(AFTER_WINDOW));
+
+    await f.t.mutation(internal.payments.refunds.claimRefundTickets, {
+      orderId: f.orderId,
+      ticketIds: [ticketId],
+      expectedRefundedAmountCents: 0,
+      eligibility: 'valid',
+      refundClaimKey: 'refund-claim-key-webhook',
+    });
+
+    // Model a refund that landed without clearing the claim marker (e.g. an
+    // out-of-band refund whose ticket patch missed the marker). Production
+    // reaches this only by interleaving, so the test helper forces it.
+    await f.t.mutation(api.testing.tickets.setTicketStatusForTest, {
+      ticketId,
+      status: 'refunded',
+    });
+    const refunded = await readTicket(f.t, ticketId);
+    expect(refunded?.status).toBe('refunded');
+    expect(refunded?.refundInProgressAt).toBeDefined();
+
+    // Activation checks the status before the marker, so the transfer reverses
+    // instead of staying pending forever.
+    await expect(
+      f.t.mutation(internal.tickets.transfers.activateTransfer, {
+        transferId: f.transferId,
+      }),
+    ).resolves.toEqual({outcome: 'reversed'});
+    expect(
+      (await readTicket(f.t, ticketId))?.pendingTransferId,
+    ).toBeUndefined();
+    const transfer = await f.t.run((ctx) =>
+      ctx.db.get('ticket_transfers', f.transferId),
+    );
+    expect(transfer?.status).toBe('reversed');
+  });
+
+  it('refuses a claim for an orderId-bearing ticket held by somebody else', async () => {
+    const f = await seedPendingTransferOrder(1);
+
+    // A ticket that still points at the order but belongs to another user:
+    // refunding it would pay the buyer for a seat they do not hold.
+    const foreignTicketId = await f.t.mutation(api.testing.tickets.seedTicket, {
+      userId: f.recipientId,
+      eventId: f.eventId,
+      orderId: f.orderId,
+      status: 'valid',
+      tier: 'regular',
+    });
+
+    await expect(
+      f.t.mutation(internal.payments.refunds.claimRefundTickets, {
+        orderId: f.orderId,
+        ticketIds: [foreignTicketId],
+        expectedRefundedAmountCents: 0,
+        eligibility: 'valid',
+        refundClaimKey: 'refund-claim-key-foreign',
+      }),
+    ).rejects.toThrow(/transferred to another user/i);
+
+    expect(
+      (await readTicket(f.t, foreignTicketId))?.refundInProgressAt,
+    ).toBeUndefined();
   });
 
   it('refunds both owner-held tickets during a pending transfer and reverses the transfer', async () => {

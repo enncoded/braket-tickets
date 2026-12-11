@@ -1723,6 +1723,7 @@ export type DataModel = {
       orderId?: Id<"ticket_orders">;
       pendingTransferId?: Id<"ticket_transfers">;
       qrCode?: string;
+      refundClaimKey?: string;
       refundInProgressAt?: number;
       rosterAttendeeName?: string;
       rosterAttendeeNameLower?: string;
@@ -1748,6 +1749,7 @@ export type DataModel = {
       | "orderId"
       | "pendingTransferId"
       | "qrCode"
+      | "refundClaimKey"
       | "refundInProgressAt"
       | "rosterAttendeeName"
       | "rosterAttendeeNameLower"

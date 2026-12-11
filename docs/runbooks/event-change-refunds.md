@@ -97,7 +97,21 @@ To finish the refund:
    - If the remaining owner-held ticket is `used` (checked in), **Refund** refuses with `refund unavailable: this order has a checked-in ticket. Refunds here only cover unused tickets, and a transferred ticket belongs to its holder`, and **Force Refund All** refuses with `... its remaining ticket is checked in; refund is unavailable for this order`. The order then has no refund path in the admin UI: a used ticket is only ever refunded as part of a complete order's force refund, and this order's set is no longer complete. Do not force it through the database or Stripe. Escalate the case as a manual refund decision (support owner plus organizer), and record the reason. A transferred ticket belongs to its holder and is not refundable against this order.
 4. Tell the buyer what was refunded and what was not. The 30-day clock keeps running while the case is open.
 
-The guard also applies while a refund is in flight. Refund actions mark the requested tickets before calling Stripe; a transfer that activates during that window skips the marked ticket, so the refund and the transfer cannot both take the same seat. If activation lands first, the refund action refuses with a ticket-set error instead of paying for a seat that has moved.
+The guard also applies while a refund is in flight. Refund actions mark the requested tickets before calling Stripe, storing the attempt's Stripe idempotency key as `refundClaimKey`; a transfer that activates during that window skips the marked ticket, so the refund and the transfer cannot both take the same seat. If activation lands first, the refund action refuses with a ticket-set error instead of paying for a seat that has moved. A second refund attempt with a different idempotency key fails closed while the first claim is held.
+
+### Clear a stale refund claim
+
+An uncertain Stripe error (a network failure, or a refund whose fee lookup failed) leaves the claim marker in place on purpose: the refund may already have committed, and clearing the marker could let a transfer move a ticket whose money went back. The `payments` log line names the order, the ticket ids and the Stripe idempotency key, and reads `Refund claim held after a Stripe error`.
+
+Do not clear the marker blindly. To resolve it:
+
+1. Take the `stripeIdempotencyKey` and `orderId` from the log line.
+2. In the Stripe Dashboard, search that PaymentIntent's refunds for the key. If a refund with that key exists, the money moved: do not clear the marker by hand. Re-run the refund action or `applyExternalRefund` so the ticket turns `refunded`; the action is idempotent on the same key.
+3. If no refund exists, the attempt never committed. Open the ticket row in the Convex Dashboard (`tickets._id` from the log) and delete both `refundInProgressAt` and `refundClaimKey`. That is the exact manual clear; there is deliberately no cron that guesses on your behalf.
+4. Confirm the ticket is `valid` and the order's refunded amount in `order_financial_events` is unchanged. The next activation tick or safety-net cron can then move or reverse the ticket normally.
+5. Record the manual clear, the key and the Stripe check in the support case.
+
+`refundInProgressAt` also blocks check-in while it is set, so clear it promptly once you have confirmed the attempt did not commit.
 
 ## Postponed, Rescheduled, Moved, Or Replaced Event Workflow
 

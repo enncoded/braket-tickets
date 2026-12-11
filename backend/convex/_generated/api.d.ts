@@ -3151,6 +3151,15 @@ export declare const api: {
         { eventId: Id<"events">; userId: Id<"users"> },
         Id<"tickets">
       >;
+      setTicketStatusForTest: FunctionReference<
+        "mutation",
+        "public",
+        {
+          status: "valid" | "used" | "refunded" | "expired";
+          ticketId: Id<"tickets">;
+        },
+        null
+      >;
     };
     tickets_node: {
       getTicketPdfBase64: FunctionReference<
@@ -5583,6 +5592,7 @@ export declare const internal: {
           eligibility: "valid" | "active";
           expectedRefundedAmountCents: number;
           orderId: Id<"ticket_orders">;
+          refundClaimKey: string;
           ticketIds: Array<Id<"tickets">>;
         },
         null
@@ -5603,7 +5613,7 @@ export declare const internal: {
       releaseRefundTickets: FunctionReference<
         "mutation",
         "internal",
-        { ticketIds: Array<Id<"tickets">> },
+        { refundClaimKey: string; ticketIds: Array<Id<"tickets">> },
         null
       >;
     };
