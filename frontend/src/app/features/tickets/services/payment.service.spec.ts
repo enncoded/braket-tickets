@@ -6,6 +6,7 @@ import {ConvexError} from 'convex/values';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
+import {getFunctionName, type FunctionReference} from 'convex/server';
 
 import {AuthService} from '@/core/services/auth.service';
 import {PaymentService} from '@/features/tickets/services/payment.service';
@@ -404,6 +405,41 @@ describe('PaymentService', () => {
   });
 
   describe('tickets resource refresh scheduling', () => {
+    // The service also subscribes to the pending-transfers query, so capture
+    // only the tickets-query subscriptions by stable function name instead of
+    // relying on subscription order.
+    const TICKETS_QUERY_NAME = getFunctionName(api.tickets.public.getMyTickets);
+    const isTicketsQuery = (query: unknown): boolean =>
+      getFunctionName(query as FunctionReference<'query'>) ===
+      TICKETS_QUERY_NAME;
+
+    interface TicketsSubscription {
+      onData: (value: unknown) => void;
+      onError?: (err: Error) => void;
+      unsubscribe: ReturnType<typeof vi.fn>;
+    }
+
+    function captureTicketsSubscriptions(
+      localConvexMock: MockConvexClient,
+    ): TicketsSubscription[] {
+      const subscriptions: TicketsSubscription[] = [];
+      localConvexMock.onUpdate.mockImplementation(
+        (
+          query: unknown,
+          _args: unknown,
+          onData: (value: unknown) => void,
+          onError?: (err: Error) => void,
+        ) => {
+          if (!isTicketsQuery(query)) return () => void 0;
+          const unsubscribe = vi.fn();
+          subscriptions.push({onData, onError, unsubscribe});
+          return unsubscribe;
+        },
+      );
+      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+      return subscriptions;
+    }
+
     it('defers auth-scope refetches until the active query settles', async () => {
       TestBed.resetTestingModule();
 
@@ -418,25 +454,7 @@ describe('PaymentService', () => {
         isAuthenticated: true,
       });
 
-      const firstUnsubscribe = vi.fn();
-      const secondUnsubscribe = vi.fn();
-      let firstOnData: ((value: unknown) => void) | undefined;
-      let secondOnData: ((value: unknown) => void) | undefined;
-
-      localConvexMock.onUpdate
-        .mockImplementationOnce(
-          (_query, _args, onData: (value: unknown) => void) => {
-            firstOnData = onData;
-            return firstUnsubscribe;
-          },
-        )
-        .mockImplementationOnce(
-          (_query, _args, onData: (value: unknown) => void) => {
-            secondOnData = onData;
-            return secondUnsubscribe;
-          },
-        );
-      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+      const subscriptions = captureTicketsSubscriptions(localConvexMock);
 
       TestBed.configureTestingModule({
         providers: [
@@ -450,7 +468,7 @@ describe('PaymentService', () => {
       const localService = TestBed.inject(PaymentService);
       await flushReactiveWork();
 
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(1);
+      expect(subscriptions).toHaveLength(1);
 
       localAuthMock.user.set({
         _id: 'u2' as Id<'users'>,
@@ -460,11 +478,11 @@ describe('PaymentService', () => {
       });
       await flushReactiveWork();
 
-      expect(firstUnsubscribe).toHaveBeenCalledTimes(1);
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(2);
+      expect(subscriptions[0].unsubscribe).toHaveBeenCalledTimes(1);
+      expect(subscriptions).toHaveLength(2);
       expect(localService.ticketsResource.value()).toEqual([]);
 
-      firstOnData?.([
+      subscriptions[0].onData([
         {
           _id: 'ticket_stale',
           _creationTime: Date.now(),
@@ -476,10 +494,10 @@ describe('PaymentService', () => {
       ]);
       await flushReactiveWork();
 
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(2);
+      expect(subscriptions).toHaveLength(2);
       expect(localService.ticketsResource.value()).toEqual([]);
 
-      secondOnData?.([
+      subscriptions[1].onData([
         {
           _id: 'ticket_fresh',
           _creationTime: Date.now(),
@@ -491,7 +509,7 @@ describe('PaymentService', () => {
       ]);
       await flushReactiveWork();
 
-      expect(secondUnsubscribe).not.toHaveBeenCalled();
+      expect(subscriptions[1].unsubscribe).not.toHaveBeenCalled();
       expect(localService.ticketsResource.value()).toEqual([
         expect.objectContaining({
           _id: 'ticket_fresh',
@@ -525,33 +543,10 @@ describe('PaymentService', () => {
         },
       ];
 
-      let firstOnData: ((value: unknown) => void) | undefined;
-      let secondOnError: ((err: Error) => void) | undefined;
-      let secondOnData: ((value: unknown) => void) | undefined;
-
       localConvexMock.client.localQueryResult = vi
         .fn()
         .mockReturnValue(priorAccountTickets);
-      localConvexMock.onUpdate
-        .mockImplementationOnce(
-          (_query, _args, onData: (value: unknown) => void) => {
-            firstOnData = onData;
-            return vi.fn();
-          },
-        )
-        .mockImplementationOnce(
-          (
-            _query,
-            _args,
-            onData: (value: unknown) => void,
-            onError?: (err: Error) => void,
-          ) => {
-            secondOnData = onData;
-            secondOnError = onError;
-            return vi.fn();
-          },
-        );
-      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+      const subscriptions = captureTicketsSubscriptions(localConvexMock);
 
       TestBed.configureTestingModule({
         providers: [
@@ -565,7 +560,7 @@ describe('PaymentService', () => {
       const localService = TestBed.inject(PaymentService);
       await flushReactiveWork();
 
-      firstOnData?.(priorAccountTickets);
+      subscriptions[0].onData(priorAccountTickets);
       await flushReactiveWork();
       expect(localService.ticketsResource.value()).toHaveLength(1);
 
@@ -578,18 +573,18 @@ describe('PaymentService', () => {
       });
       await flushReactiveWork();
 
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(2);
+      expect(subscriptions).toHaveLength(2);
       expect(localService.ticketsResource.value()).toEqual([]);
 
       // First response for u2 errors: prior-account data retained by injectQuery
       // must stay hidden until u2 receives a successful result.
-      secondOnError?.(new Error('transient auth refresh error'));
+      subscriptions[1].onError?.(new Error('transient auth refresh error'));
       await flushReactiveWork();
       expect(localService.ticketsResource.value()).toEqual([]);
       expect(localService.ticketsResource.error()).toBeInstanceOf(Error);
 
       // Subsequent success for u2 unmasks u2's tickets.
-      secondOnData?.([
+      subscriptions[1].onData([
         {
           _id: 'ticket_u2',
           _creationTime: Date.now(),
@@ -622,18 +617,7 @@ describe('PaymentService', () => {
         isAuthenticated: true,
       });
 
-      const firstUnsubscribe = vi.fn();
-      let firstOnData: ((value: unknown) => void) | undefined;
-
-      localConvexMock.onUpdate
-        .mockImplementationOnce(
-          (_query, _args, onData: (value: unknown) => void) => {
-            firstOnData = onData;
-            return firstUnsubscribe;
-          },
-        )
-        .mockImplementationOnce(() => () => void 0);
-      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+      const subscriptions = captureTicketsSubscriptions(localConvexMock);
 
       TestBed.configureTestingModule({
         providers: [
@@ -650,10 +634,10 @@ describe('PaymentService', () => {
       localService.triggerRefresh();
       await flushReactiveWork();
 
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(1);
+      expect(subscriptions).toHaveLength(1);
       expect(localService.ticketsResource.value()).toEqual([]);
 
-      firstOnData?.([
+      subscriptions[0].onData([
         {
           _id: 'ticket_1',
           _creationTime: Date.now(),
@@ -665,8 +649,8 @@ describe('PaymentService', () => {
       ]);
       await flushReactiveWork();
 
-      expect(firstUnsubscribe).toHaveBeenCalledTimes(1);
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(2);
+      expect(subscriptions[0].unsubscribe).toHaveBeenCalledTimes(1);
+      expect(subscriptions).toHaveLength(2);
       expect(localService.ticketsResource.value()).toEqual([]);
     });
 
@@ -684,24 +668,7 @@ describe('PaymentService', () => {
         isAuthenticated: true,
       });
 
-      const firstUnsubscribe = vi.fn();
-      let firstOnData: ((value: unknown) => void) | undefined;
-      let secondOnData: ((value: unknown) => void) | undefined;
-
-      localConvexMock.onUpdate
-        .mockImplementationOnce(
-          (_query, _args, onData: (value: unknown) => void) => {
-            firstOnData = onData;
-            return firstUnsubscribe;
-          },
-        )
-        .mockImplementationOnce(
-          (_query, _args, onData: (value: unknown) => void) => {
-            secondOnData = onData;
-            return () => void 0;
-          },
-        );
-      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+      const subscriptions = captureTicketsSubscriptions(localConvexMock);
 
       TestBed.configureTestingModule({
         providers: [
@@ -722,7 +689,7 @@ describe('PaymentService', () => {
       localAuthMock.user.set(null);
       await flushReactiveWork();
 
-      expect(firstUnsubscribe).toHaveBeenCalledTimes(1);
+      expect(subscriptions[0].unsubscribe).toHaveBeenCalledTimes(1);
       expect(localService.ticketsResource.value()).toEqual([]);
 
       localAuthMock.isAuthenticated.set(true);
@@ -734,9 +701,9 @@ describe('PaymentService', () => {
       });
       await flushReactiveWork();
 
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(2);
+      expect(subscriptions).toHaveLength(2);
 
-      firstOnData?.([
+      subscriptions[0].onData([
         {
           _id: 'ticket_stale',
           _creationTime: Date.now(),
@@ -748,10 +715,10 @@ describe('PaymentService', () => {
       ]);
       await flushReactiveWork();
 
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(2);
+      expect(subscriptions).toHaveLength(2);
       expect(localService.ticketsResource.value()).toEqual([]);
 
-      secondOnData?.([
+      subscriptions[1].onData([
         {
           _id: 'ticket_fresh',
           _creationTime: Date.now(),
@@ -763,7 +730,7 @@ describe('PaymentService', () => {
       ]);
       await flushReactiveWork();
 
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(2);
+      expect(subscriptions).toHaveLength(2);
       expect(localService.ticketsResource.value()).toEqual([
         expect.objectContaining({
           _id: 'ticket_fresh',
@@ -786,6 +753,50 @@ describe('PaymentService', () => {
         },
       );
       expect(result).toBe(true);
+    });
+  });
+
+  describe('ticket transfers', () => {
+    it('starts a transfer through the transfers mutation', async () => {
+      convexClientMock.mutation.mockResolvedValue('transfer_1');
+
+      const result = await service.initiateTransfer(
+        'ticket_1' as Id<'tickets'>,
+        'friend@example.com',
+      );
+
+      expect(convexClientMock.mutation).toHaveBeenCalledWith(
+        api.tickets.transfers.initiateTransfer,
+        {ticketId: 'ticket_1', recipientEmail: 'friend@example.com'},
+      );
+      expect(result).toBe('transfer_1');
+    });
+
+    it('rethrows the backend rejection message when a transfer fails', async () => {
+      convexClientMock.mutation.mockRejectedValue(
+        new ConvexError({
+          message:
+            'Transfer failed. The recipient needs a Braket account that can access this event.',
+        }),
+      );
+
+      await expect(
+        service.initiateTransfer(
+          'ticket_1' as Id<'tickets'>,
+          'friend@example.com',
+        ),
+      ).rejects.toThrow('recipient needs a Braket account');
+    });
+
+    it('undoes a transfer through the transfers mutation', async () => {
+      convexClientMock.mutation.mockResolvedValue(null);
+
+      await service.undoTransfer('transfer_1' as Id<'ticket_transfers'>);
+
+      expect(convexClientMock.mutation).toHaveBeenCalledWith(
+        api.tickets.transfers.undoTransfer,
+        {transferId: 'transfer_1'},
+      );
     });
   });
 

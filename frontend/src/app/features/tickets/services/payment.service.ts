@@ -93,6 +93,16 @@ export class PaymentService {
     error: this.ticketsQuery.error,
   };
 
+  private readonly pendingTransfersQuery = injectScopedQuery(
+    api.tickets.transfers.getMyPendingTransfers,
+    this.authScope,
+    () => ({}),
+  );
+
+  readonly pendingTransfersResource = {
+    value: computed(() => this.pendingTransfersQuery.data() ?? []),
+  };
+
   async getMyTickets(): Promise<Ticket[]> {
     const ticketsData = await this.convex.query(
       api.tickets.public.getMyTickets,
@@ -103,6 +113,32 @@ export class PaymentService {
 
   async getMyTicketPdf(ticketId: Id<'tickets'>): Promise<string> {
     return this.convex.action(api.tickets.actions.getMyTicketPdf, {ticketId});
+  }
+
+  async initiateTransfer(
+    ticketId: Id<'tickets'>,
+    recipientEmail: string,
+  ): Promise<Id<'ticket_transfers'>> {
+    try {
+      return await this.convex.mutation(
+        api.tickets.transfers.initiateTransfer,
+        {ticketId, recipientEmail},
+      );
+    } catch (error: unknown) {
+      logger.error('[initiateTransfer] Failed', {ticketId}, error);
+      throw error;
+    }
+  }
+
+  async undoTransfer(transferId: Id<'ticket_transfers'>): Promise<void> {
+    try {
+      await this.convex.mutation(api.tickets.transfers.undoTransfer, {
+        transferId,
+      });
+    } catch (error: unknown) {
+      logger.error('[undoTransfer] Failed', {transferId}, error);
+      throw error;
+    }
   }
 
   async refundTicket(ticketId: string): Promise<boolean> {

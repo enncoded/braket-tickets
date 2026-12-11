@@ -11,3 +11,7 @@ export type Ticket = Omit<TicketQueryResult, 'event'> & {
   // When fetched via getMyTickets, the event may be resolved to a full document
   resolvedEvent?: ResolvedTicketEvent | null;
 };
+
+export type PendingTicketTransfer = FunctionReturnType<
+  typeof api.tickets.transfers.getMyPendingTransfers
+>[number];

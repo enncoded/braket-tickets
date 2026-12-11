@@ -40,6 +40,7 @@ describe('TicketsComponent', () => {
   const ticketsValue = signal<unknown[] | undefined>([]);
   const ticketsIsLoading = signal(false);
   const ticketsError = signal<Error | undefined>(undefined);
+  const pendingTransfersValue = signal<unknown[] | undefined>([]);
 
   const paymentServiceMock = {
     getMyTickets: vi.fn().mockResolvedValue([]),
@@ -51,6 +52,11 @@ describe('TicketsComponent', () => {
       isLoading: ticketsIsLoading,
       error: ticketsError,
     },
+    pendingTransfersResource: {
+      value: pendingTransfersValue,
+    },
+    initiateTransfer: vi.fn().mockResolvedValue('transfer-1'),
+    undoTransfer: vi.fn().mockResolvedValue(undefined),
     triggerRefresh: vi.fn(),
   };
 
@@ -115,6 +121,7 @@ describe('TicketsComponent', () => {
     ticketsValue.set([]);
     ticketsIsLoading.set(false);
     ticketsError.set(undefined);
+    pendingTransfersValue.set([]);
     authSettledSignal.set(true);
     availabilityByKey = {};
     resaleListingsByKey = {};
@@ -423,6 +430,193 @@ describe('TicketsComponent', () => {
       resolveListing('listing-1');
       await fixture.whenStable();
       fixture.detectChanges();
+    });
+  });
+
+  describe('transfer', () => {
+    function makePendingTransfer(overrides: Record<string, unknown> = {}) {
+      return {
+        transferId: 'TR1',
+        ticketId: 'T1',
+        eventId: 'E1',
+        eventTitle: 'Test Event',
+        recipientEmail: 'friend@example.com',
+        activateAt: Date.now() + 60_000,
+        ...overrides,
+      };
+    }
+
+    async function openTransferPanel() {
+      const card = await harness.getTicketCard(0);
+      await card.clickTransferButton();
+      fixture.detectChanges();
+      return card;
+    }
+
+    beforeEach(async () => {
+      availabilityByKey['E1'] = {
+        E1: {isSoldOut: false, resaleAvailable: 0, resaleEnabled: true},
+      };
+      resaleListingsByKey['E1'] = {E1: []};
+
+      ticketsValue.set([makeTicket()]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    });
+
+    it('should show a transfer button for a valid ticket', async () => {
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasTransferButton()).toBe(true);
+    });
+
+    it('should open the transfer panel from the transfer button', async () => {
+      const card = await openTransferPanel();
+      expect(await card.hasTransferPanel()).toBe(true);
+    });
+
+    it('should reject a blank recipient email', async () => {
+      const card = await openTransferPanel();
+      await card.clickValidateTransferRecipient();
+      fixture.detectChanges();
+
+      expect(await card.getTransferErrorText()).toContain(
+        'Enter a recipient email',
+      );
+      expect(await card.hasTransferConfirmationPanel()).toBe(false);
+    });
+
+    it('should reject a malformed recipient email', async () => {
+      const card = await openTransferPanel();
+      await card.enterTransferEmail('not-an-email');
+      fixture.detectChanges();
+      await card.clickValidateTransferRecipient();
+      fixture.detectChanges();
+
+      expect(await card.getTransferErrorText()).toContain(
+        'Enter a valid email',
+      );
+      expect(await card.hasTransferConfirmationPanel()).toBe(false);
+    });
+
+    it('should show a confirmation with the typed email only', async () => {
+      const card = await openTransferPanel();
+      await card.enterTransferEmail('friend@example.com');
+      fixture.detectChanges();
+      await card.clickValidateTransferRecipient();
+      fixture.detectChanges();
+
+      const text = await card.getTransferConfirmationText();
+      expect(text).toContain('friend@example.com');
+      expect(await card.hasTransferConfirmationPanel()).toBe(true);
+      expect(paymentServiceMock.initiateTransfer).not.toHaveBeenCalled();
+    });
+
+    it('should call initiateTransfer after confirmation', async () => {
+      const card = await openTransferPanel();
+      await card.enterTransferEmail('friend@example.com');
+      fixture.detectChanges();
+      await card.clickValidateTransferRecipient();
+      fixture.detectChanges();
+      await card.clickConfirmTransfer();
+      await fixture.whenStable();
+
+      expect(paymentServiceMock.initiateTransfer).toHaveBeenCalledWith(
+        'T1',
+        'friend@example.com',
+      );
+    });
+
+    it('should close the panel and show a receipt toast after a successful transfer', async () => {
+      const card = await openTransferPanel();
+      await card.enterTransferEmail('friend@example.com');
+      fixture.detectChanges();
+      await card.clickValidateTransferRecipient();
+      fixture.detectChanges();
+      await card.clickConfirmTransfer();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(await card.hasTransferPanel()).toBe(false);
+      expect(toast.success).toHaveBeenCalled();
+    });
+
+    it('should show the backend rejection message on send failure', async () => {
+      paymentServiceMock.initiateTransfer.mockRejectedValueOnce(
+        new Error(
+          'Transfer failed. The recipient needs a Braket account that can access this event.',
+        ),
+      );
+      const card = await openTransferPanel();
+      await card.enterTransferEmail('friend@example.com');
+      fixture.detectChanges();
+      await card.clickValidateTransferRecipient();
+      fixture.detectChanges();
+      await card.clickConfirmTransfer();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(await card.getTransferErrorText()).toContain(
+        'recipient needs a Braket account',
+      );
+      expect(await card.hasTransferPanel()).toBe(true);
+    });
+
+    it('should show the pending banner with the email and an undo button', async () => {
+      pendingTransfersValue.set([makePendingTransfer()]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasPendingTransferBanner()).toBe(true);
+      expect(await card.hasUndoTransferButton()).toBe(true);
+      const text = await card.getPendingTransferBannerText();
+      expect(text).toContain('friend@example.com');
+      expect(text).toContain('Undo available until');
+    });
+
+    it('should stop offering undo at activateAt while the row is still pending', async () => {
+      pendingTransfersValue.set([
+        makePendingTransfer({activateAt: Date.now() - 10_000}),
+      ]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasPendingTransferBanner()).toBe(true);
+      expect(await card.hasUndoTransferButton()).toBe(false);
+      expect(await card.getPendingTransferBannerText()).toContain(
+        'undo window has closed',
+      );
+    });
+
+    it('should hide the transfer button while a transfer is pending', async () => {
+      pendingTransfersValue.set([makePendingTransfer()]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasTransferButton()).toBe(false);
+    });
+
+    it('should call undoTransfer from the banner', async () => {
+      pendingTransfersValue.set([makePendingTransfer()]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const card = await harness.getTicketCard(0);
+      await card.clickUndoTransfer();
+      await fixture.whenStable();
+
+      expect(paymentServiceMock.undoTransfer).toHaveBeenCalledWith('TR1');
+
+      pendingTransfersValue.set([]);
+      fixture.detectChanges();
+      expect(await card.hasPendingTransferBanner()).toBe(false);
     });
   });
 

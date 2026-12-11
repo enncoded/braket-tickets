@@ -1,5 +1,6 @@
 import {ComponentHarness} from '@angular/cdk/testing';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
+import {TicketTransferControlsHarness} from './ticket-transfer-controls.component.harness';
 
 /** Sub-harness for individual ticket cards */
 class TicketCardHarness extends ComponentHarness {
@@ -166,6 +167,90 @@ class TicketCardHarness extends ComponentHarness {
   async clickDownloadPdf(): Promise<void> {
     const btn = await this.locatorFor('[data-testid="ticket-download-pdf"]')();
     await btn.click();
+  }
+
+  private _transferControls = this.locatorForOptional(
+    TicketTransferControlsHarness,
+  );
+
+  async getTransferControls(): Promise<TicketTransferControlsHarness | null> {
+    return this._transferControls();
+  }
+
+  async hasTransferButton(): Promise<boolean> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.hasOpenButton() : false;
+  }
+
+  async clickTransferButton(): Promise<void> {
+    const controls = await this.getTransferControls();
+    if (!controls) throw new Error('Transfer controls not found');
+    await controls.clickOpenButton();
+  }
+
+  async hasTransferPanel(): Promise<boolean> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.hasPanel() : false;
+  }
+
+  async enterTransferEmail(email: string): Promise<void> {
+    const controls = await this.getTransferControls();
+    if (!controls) throw new Error('Transfer controls not found');
+    await controls.enterEmail(email);
+  }
+
+  async clickValidateTransferRecipient(): Promise<void> {
+    const controls = await this.getTransferControls();
+    if (!controls) throw new Error('Transfer controls not found');
+    await controls.clickValidate();
+  }
+
+  async getTransferErrorText(): Promise<string | null> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.getErrorText() : null;
+  }
+
+  async hasTransferConfirmationPanel(): Promise<boolean> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.hasConfirmationPanel() : false;
+  }
+
+  async getTransferConfirmationText(): Promise<string | null> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.getConfirmationText() : null;
+  }
+
+  async clickConfirmTransfer(): Promise<void> {
+    const controls = await this.getTransferControls();
+    if (!controls) throw new Error('Transfer controls not found');
+    await controls.clickConfirm();
+  }
+
+  async clickCancelTransferFlow(): Promise<void> {
+    const controls = await this.getTransferControls();
+    if (!controls) throw new Error('Transfer controls not found');
+    await controls.clickCancelFlow();
+  }
+
+  async hasPendingTransferBanner(): Promise<boolean> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.hasPendingTransferBanner() : false;
+  }
+
+  async getPendingTransferBannerText(): Promise<string | null> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.getPendingTransferBannerText() : null;
+  }
+
+  async hasUndoTransferButton(): Promise<boolean> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.hasUndoTransferButton() : false;
+  }
+
+  async clickUndoTransfer(): Promise<void> {
+    const controls = await this.getTransferControls();
+    if (!controls) throw new Error('Transfer controls not found');
+    await controls.clickUndoTransfer();
   }
 }
 
