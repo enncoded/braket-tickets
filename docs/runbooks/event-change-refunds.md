@@ -94,7 +94,10 @@ To finish the refund:
 1. Find the transfer. Query `ticket_transfers` for `senderId` equal to the order's `userId`, and read `status`, `ticketId`, and `recipientId`.
 2. If the transfer is `pending`, have the sender undo it before the window closes. Once the window closes the transfer completes and cannot be reversed. The ticket returns to the order and the order refunds normally.
 3. If the transfer is `completed`, the ticket belongs to the recipient. Refund the order with **Refund** for the tickets still held by the original buyer. **Refund Ticket** refuses a transferred ticket. Record in the support case why the full amount could not be recovered from this order.
+   - If the remaining owner-held ticket is `used` (checked in), **Refund** refuses with `refund unavailable: this order has a checked-in ticket. Refunds here only cover unused tickets, and a transferred ticket belongs to its holder`, and **Force Refund All** refuses with `... its remaining ticket is checked in; refund is unavailable for this order`. The order then has no refund path in the admin UI: a used ticket is only ever refunded as part of a complete order's force refund, and this order's set is no longer complete. Do not force it through the database or Stripe. Escalate the case as a manual refund decision (support owner plus organizer), and record the reason. A transferred ticket belongs to its holder and is not refundable against this order.
 4. Tell the buyer what was refunded and what was not. The 30-day clock keeps running while the case is open.
+
+The guard also applies while a refund is in flight. Refund actions mark the requested tickets before calling Stripe; a transfer that activates during that window skips the marked ticket, so the refund and the transfer cannot both take the same seat. If activation lands first, the refund action refuses with a ticket-set error instead of paying for a seat that has moved.
 
 ## Postponed, Rescheduled, Moved, Or Replaced Event Workflow
 

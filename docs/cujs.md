@@ -462,7 +462,7 @@ Resale is how buyers get into sold-out events and how sellers recoup costs when 
 **Path**
 
 1. User opens a ticket on `/tickets` and clicks "List for resale."
-2. The system validates: the user owns the ticket, it is valid (not used or refunded), the event has resale enabled, no existing active listing exists, sales have not ended, and the event has not occurred.
+2. The system validates: the user owns the ticket, it is valid (not used or refunded), the ticket still carries the purchase it came from (`orderId`) with no transfer pending on it (`pendingTransferId`), the event has resale enabled, no existing active listing exists, sales have not ended, and the event has not occurred.
 3. A listing is created with status `listed` and enters the queue.
 4. While listed, the seller can cancel the listing. Cancellation removes it from the queue. The original ticket remains theirs.
 5. When a buyer purchases the ticket, the listing transitions to completed. The seller is refunded (minus the event's resale fee) and their original ticket is marked transferred.
@@ -516,7 +516,7 @@ A transferred ticket has no order and cannot be listed on the platform. The plat
 
 1. Sender opens their ticket on `/tickets` and enters the recipient's account email.
 2. The system checks the recipient the way it checks a buyer. Open-access events accept any account. Vetted events accept only accounts that can get in. The sender sees the email they typed and nothing else about the account.
-3. The transfer starts. The ticket is still the sender's and still scans, and the sender gets a receipt naming the recipient and the moment the ticket moves.
+3. The transfer starts. The ticket is still the sender's; the door refuses it while pending; the sender gets a receipt naming the recipient and the moment the ticket moves.
 4. The sender can undo until that moment. Undoing leaves the ticket exactly where it was.
 5. When the window closes, the ticket moves. The recipient owns it, the QR changes so the sender's saved PDF stops scanning, and the recipient gets a fresh PDF by email.
 6. The recipient appears on the event roster under their own name.
@@ -524,7 +524,7 @@ A transferred ticket has no order and cannot be listed on the platform. The plat
 
 **Failure modes**
 
-- The address has no account, or that account cannot access the event: one message covers both, so the form cannot be used to find out who has an account.
+- The address has no account, or that account cannot access the event: one message covers both, so the form cannot be used to find out who has an account from the response. The lookup does more work for a known address, so response time is not constant; the message is the guarantee, not latency.
 - The window closes while the sender is still deciding: the undo button is gone and the ticket has moved.
 - The ticket is refunded during the window: the transfer reverses itself and the refund stands.
 - The ticket is listed for resale, or a transfer is already pending: the second one is refused.
