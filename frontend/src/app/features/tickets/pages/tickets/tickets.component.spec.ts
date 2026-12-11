@@ -97,6 +97,7 @@ describe('TicketsComponent', () => {
       _creationTime: Date.now(),
       eventId: 'E1',
       userId: 'U1',
+      orderId: 'O1',
       status: 'valid',
       tier: 'regular',
       resolvedEvent: {
@@ -293,6 +294,18 @@ describe('TicketsComponent', () => {
     it('should show List for Resale button when resale is enabled', async () => {
       const card = await harness.getTicketCard(0);
       expect(await card.hasListForResaleButton()).toBe(true);
+    });
+
+    it('should not show List for Resale for a ticket without an order', async () => {
+      // A transferred ticket has no orderId: the platform does not sell it and
+      // the resale settlement has nothing to refund.
+      ticketsValue.set([makeTicket({orderId: undefined})]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasListForResaleButton()).toBe(false);
     });
 
     it('should not show cancel button when no listing exists', async () => {

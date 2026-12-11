@@ -346,6 +346,7 @@
                   }
                 } @else if (
                   ticket.status === 'valid' &&
+                  !!ticket.orderId &&
                   transfer.flowTicketId() !== ticket._id &&
                   !getPendingTransfer(ticket._id)
                 ) {
