@@ -3152,6 +3152,14 @@ export declare const api: {
         Id<"tickets">
       >;
     };
+    tickets_node: {
+      getTicketPdfBase64: FunctionReference<
+        "action",
+        "public",
+        { ticketId: Id<"tickets"> },
+        string
+      >;
+    };
     token_migration_fixtures: {
       seedLegacyTokenRows: FunctionReference<
         "mutation",
@@ -3180,6 +3188,20 @@ export declare const api: {
           };
           userPreferenceId: Id<"marketingEmailPreferences">;
         }
+      >;
+    };
+    transfers: {
+      forceActivateTransfer: FunctionReference<
+        "mutation",
+        "public",
+        { transferId: Id<"ticket_transfers"> },
+        { outcome: "completed" | "reversed" | "skipped" }
+      >;
+      getPendingTransferIdForTicket: FunctionReference<
+        "query",
+        "public",
+        { ticketId: Id<"tickets"> },
+        Id<"ticket_transfers"> | null
       >;
     };
     trust_links: {
