@@ -326,6 +326,12 @@ export const getMyPendingTransfers = query({
  * window. The transfer reverses and the ticket keeps its refunded state, which is
  * why a refund during the window needs no transfer-specific handling.
  *
+ * A ticket that carries `refundInProgressAt` has a refund committed to Stripe
+ * but not yet applied. Activation skips it (returns `skipped`), so the money
+ * cannot go out while the ticket moves; the refund applies, the ticket turns
+ * `refunded`, and a later activation reverses the transfer through the branch
+ * above.
+ *
  * The QR token is rotated on the way in, so the sender's downloaded PDF stops
  * resolving at the door. `orderId` is cleared, so the recipient's ticket has no
  * purchase behind it and cannot be listed for resale on the platform; the
@@ -357,6 +363,14 @@ export const activateTransfer = internalMutation({
       return {outcome: 'skipped' as const};
     }
 
+    // A refund is committed to Stripe for this ticket. Moving it now would
+    // leave the recipient holding a seat the buyer was paid back for. Skip
+    // instead of reversing: if Stripe rejected the refund, the marker is
+    // cleared and a later activation proceeds normally.
+    if (ticket.refundInProgressAt !== undefined) {
+      return {outcome: 'skipped' as const};
+    }
+
     if (!isValidTicketStatus(ticket.status)) {
       assertValidTransferTransition(transfer.status, 'reversed');
       await ctx.db.patch(
@@ -373,10 +387,11 @@ export const activateTransfer = internalMutation({
       ctx.db.get('events', transfer.eventId),
     ]);
 
+    const rotatedQrCode = generateTicketScanCode();
     await ctx.db.patch('tickets', ticket._id, {
       userId: transfer.recipientId,
       orderId: undefined,
-      qrCode: generateTicketScanCode(),
+      qrCode: rotatedQrCode,
       guestSessionId: undefined,
       pendingTransferId: undefined,
       ...buildTicketRosterProjection({
@@ -409,7 +424,10 @@ export const activateTransfer = internalMutation({
       await ctx.scheduler.runAfter(
         0,
         internal.tickets.actions.sendTransferredTicketAction,
-        {transferId: transfer._id},
+        // The token is captured here, not re-read by the action: an onward
+        // transfer in the same few seconds would otherwise email the previous
+        // recipient the next holder's token.
+        {transferId: transfer._id, ticketQrCode: rotatedQrCode},
       );
     }
 

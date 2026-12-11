@@ -390,10 +390,16 @@ export const sendTicketsAction = internalAction({
  * rotated one.
  *
  * @param transferId - The transfer that activated.
+ * @param ticketQrCode - The token captured when the transfer activated. The
+ *   action prefers it over the ticket's current `qrCode` so an onward transfer
+ *   cannot swap the token before this email renders.
  * @internal
  */
 export const sendTransferredTicketAction = internalAction({
-  args: {transferId: v.id('ticket_transfers')},
+  args: {
+    transferId: v.id('ticket_transfers'),
+    ticketQrCode: v.optional(v.string()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     const context = await ctx.runQuery(
@@ -425,7 +431,10 @@ export const sendTransferredTicketAction = internalAction({
 
     const {qrCodeDataUrl, pdfData} = await buildTicketPdfData({
       event,
-      ticket: {_id: context.ticketId, qrCode: context.ticketQrCode},
+      ticket: {
+        _id: context.ticketId,
+        qrCode: args.ticketQrCode ?? context.ticketQrCode,
+      },
       attendeeName: context.recipientName,
       promoterName: context.organizerName,
     });

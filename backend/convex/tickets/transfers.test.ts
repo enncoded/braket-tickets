@@ -484,6 +484,111 @@ describe('ticket transfers', () => {
       expect((await readTicket(f.t, f.ticketId))?.userId).toBe(f.recipientId);
       expect((await readTransfer(f.t, transferId))?.status).toBe('completed');
     });
+
+    it("refuses the sender's old scan token and accepts the rotated one", async () => {
+      const f = await seedFixture();
+      const recipientEmail = await emailOf(f.t, f.recipientId);
+      const before = await readTicket(f.t, f.ticketId);
+      expect(before?.qrCode).toBeTruthy();
+
+      const transferId = await initiate(f, recipientEmail);
+      vi.setSystemTime(new Date(AFTER_WINDOW));
+      await activate(f.t, transferId);
+
+      const after = await readTicket(f.t, f.ticketId);
+      expect(after?.qrCode).toBeTruthy();
+      expect(after?.qrCode).not.toBe(before?.qrCode);
+
+      const scannerId = await seedScanner(f);
+      const asScanner = f.t.withIdentity({subject: scannerId});
+
+      // The PDF the sender already downloaded carries the old token.
+      const oldTokenScan = await asScanner.mutation(
+        api.events.check_in.checkIn,
+        {ticketQrCode: before?.qrCode},
+      );
+      expect(oldTokenScan.success).toBe(false);
+      expect(oldTokenScan.message).toMatch(/invalid ticket qr code/i);
+      expect((await readTicket(f.t, f.ticketId))?.status).toBe('valid');
+
+      const newTokenScan = await asScanner.mutation(
+        api.events.check_in.checkIn,
+        {ticketQrCode: after?.qrCode},
+      );
+      expect(newTokenScan.success).toBe(true);
+      expect((await readTicket(f.t, f.ticketId))?.status).toBe('used');
+    });
+
+    it('lets the recipient transfer the ticket onward', async () => {
+      const f = await seedFixture();
+      const recipientEmail = await emailOf(f.t, f.recipientId);
+
+      const transferId = await initiate(f, recipientEmail);
+      vi.setSystemTime(new Date(AFTER_WINDOW));
+      await activate(f.t, transferId);
+      expect((await readTicket(f.t, f.ticketId))?.userId).toBe(f.recipientId);
+
+      const onwardEmail = `onward-${Math.random().toString(36).slice(2, 8)}@example.com`;
+      const onwardUserId = await f.t.mutation(
+        api.testing.users.createUserDirectly,
+        {name: 'Onward Recipient', email: onwardEmail},
+      );
+
+      const secondTransferId = await asRecipient(f).mutation(
+        api.tickets.transfers.initiateTransfer,
+        {ticketId: f.ticketId, recipientEmail: onwardEmail},
+      );
+      vi.setSystemTime(
+        new Date(AFTER_WINDOW + TICKET_TRANSFER_UNDO_WINDOW_MS + 1),
+      );
+      await activate(f.t, secondTransferId);
+
+      const ticket = await readTicket(f.t, f.ticketId);
+      expect(ticket?.userId).toBe(onwardUserId);
+      expect(ticket?.pendingTransferId).toBeUndefined();
+      expect(ticket?.status).toBe('valid');
+      expect((await readTransfer(f.t, secondTransferId))?.status).toBe(
+        'completed',
+      );
+    });
+
+    it('schedules the recipient PDF email with the token captured at activation', async () => {
+      const f = await seedFixture();
+      const recipientEmail = await emailOf(f.t, f.recipientId);
+
+      const transferId = await initiate(f, recipientEmail);
+      vi.setSystemTime(new Date(AFTER_WINDOW));
+
+      // Unit tests skip the Node PDF action by design. Flip the runtime flag for
+      // this one activation so the `runAfter(0)` call is observable.
+      const originalVitest = process.env['VITEST'];
+      process.env['VITEST'] = 'false';
+      try {
+        await activate(f.t, transferId);
+      } finally {
+        if (originalVitest === undefined) {
+          delete process.env['VITEST'];
+        } else {
+          process.env['VITEST'] = originalVitest;
+        }
+      }
+
+      const scheduled = await f.t.run((ctx) =>
+        ctx.db.system.query('_scheduled_functions').collect(),
+      );
+      const emailJobs = scheduled.filter((job) => {
+        const serialized = JSON.stringify(job);
+        return (
+          serialized.includes('sendTransferredTicketAction') &&
+          serialized.includes(transferId)
+        );
+      });
+      expect(emailJobs).toHaveLength(1);
+      // The action must render the token that now resolves at the door, not
+      // whatever the ticket holds when the action happens to run.
+      const ticket = await readTicket(f.t, f.ticketId);
+      expect(JSON.stringify(emailJobs[0])).toContain(ticket?.qrCode ?? '');
+    });
   });
 
   describe('processDueTransfers', () => {

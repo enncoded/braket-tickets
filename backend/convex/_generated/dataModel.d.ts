@@ -1676,7 +1676,6 @@ export type DataModel = {
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
-      by_recipient: ["recipientId", "_creationTime"];
       by_sender_and_status: ["senderId", "status", "_creationTime"];
       by_status_and_activateAt: ["status", "activateAt", "_creationTime"];
       by_ticket: ["ticketId", "_creationTime"];
@@ -1724,6 +1723,7 @@ export type DataModel = {
       orderId?: Id<"ticket_orders">;
       pendingTransferId?: Id<"ticket_transfers">;
       qrCode?: string;
+      refundInProgressAt?: number;
       rosterAttendeeName?: string;
       rosterAttendeeNameLower?: string;
       rosterCheckedInByName?: string | null;
@@ -1748,6 +1748,7 @@ export type DataModel = {
       | "orderId"
       | "pendingTransferId"
       | "qrCode"
+      | "refundInProgressAt"
       | "rosterAttendeeName"
       | "rosterAttendeeNameLower"
       | "rosterCheckedInByName"
