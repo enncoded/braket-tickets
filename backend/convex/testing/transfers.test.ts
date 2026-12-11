@@ -78,6 +78,12 @@ describe('testing/transfers.forceActivateTransfer', () => {
     expect(transfer?.completedAt).toEqual(expect.any(Number));
 
     expect(
+      await t.query(api.testing.transfers.getTicketScanTokenForTest, {
+        ticketId,
+      }),
+    ).toBe(ticket?.qrCode);
+
+    expect(
       await t.query(api.testing.transfers.getPendingTransferIdForTicket, {
         ticketId,
       }),
