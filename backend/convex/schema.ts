@@ -448,6 +448,15 @@ const schemaTables = {
      * both refuse a ticket that carries one.
      */
     pendingTransferId: v.optional(v.id('ticket_transfers')),
+    /**
+     * Set in the same transaction that commits a refund to Stripe, so the
+     * ticket cannot change hands once the buyer's money is in flight.
+     *
+     * Activation of a transfer skips a ticket that carries this marker, and a
+     * failed Stripe call clears it so a later activation proceeds normally.
+     * `applyExternalRefund` clears it when the ticket turns `refunded`.
+     */
+    refundInProgressAt: v.optional(v.number()),
     checkedInAt: v.optional(v.number()), // Timestamp
     checkedInBy: v.optional(v.id('users')), // Admin who checked in
     rosterAttendeeName: v.optional(v.string()),
@@ -509,7 +518,6 @@ const schemaTables = {
     .index('by_ticket', ['ticketId'])
     // The sender's undo-window list, always filtered to `pending`.
     .index('by_sender_and_status', ['senderId', 'status'])
-    .index('by_recipient', ['recipientId'])
     // Drives the safety-net cron: pending rows ordered by the moment they
     // become due.
     .index('by_status_and_activateAt', ['status', 'activateAt']),

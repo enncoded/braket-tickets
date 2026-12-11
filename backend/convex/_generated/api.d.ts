@@ -5548,6 +5548,17 @@ export declare const internal: {
           refundAmount: number;
         }
       >;
+      claimRefundTickets: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          eligibility: "valid" | "active";
+          expectedRefundedAmountCents: number;
+          orderId: Id<"ticket_orders">;
+          ticketIds: Array<Id<"tickets">>;
+        },
+        null
+      >;
       getOrderFinancialInternal: FunctionReference<
         "query",
         "internal",
@@ -5560,6 +5571,12 @@ export declare const internal: {
           processorFeeCents: number;
           refundedAmountCents: number;
         } | null
+      >;
+      releaseRefundTickets: FunctionReference<
+        "mutation",
+        "internal",
+        { ticketIds: Array<Id<"tickets">> },
+        null
       >;
     };
   };
@@ -6064,7 +6081,7 @@ export declare const internal: {
       sendTransferredTicketAction: FunctionReference<
         "action",
         "internal",
-        { transferId: Id<"ticket_transfers"> },
+        { ticketQrCode?: string; transferId: Id<"ticket_transfers"> },
         null
       >;
     };

@@ -1,17 +1,15 @@
 import type {TicketTransferStatus} from './validators/ticketing';
 import {throwAppError} from './errors';
+import {TICKET_TRANSFER_UNDO_WINDOW_MS} from '@shared/domain/ticket-transfer';
 
 export type {TicketTransferStatus} from './validators/ticketing';
 
 /**
- * How long a sender can undo a transfer.
- *
- * The ticket stays with the sender for this whole window, so the only thing to
- * undo is the `tickets.pendingTransferId` marker. Ten minutes is long enough to
- * catch a mistyped address and short enough that a sender will not leave a
- * ticket in limbo while they are on their way to the door.
+ * How long a sender can undo a transfer. The value lives in
+ * `shared/domain/ticket-transfer.ts` so the frontend copy derives from the
+ * same number; this re-export keeps the backend import path stable.
  */
-export const TICKET_TRANSFER_UNDO_WINDOW_MS = 10 * 60 * 1000;
+export {TICKET_TRANSFER_UNDO_WINDOW_MS};
 
 /**
  * Legal ticket-transfer state transitions.

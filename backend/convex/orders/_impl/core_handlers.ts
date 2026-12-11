@@ -47,6 +47,7 @@ import {
 } from '../../lib/payments/refunds';
 import {loadOrderFinancial} from '../../lib/orders/financial_reporting';
 import {ORDER_RELEASE_GRACE_MS} from '../../lib/constants';
+import {logger} from '../../lib/logger';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
 type CheckoutFailureStage =
@@ -958,6 +959,24 @@ export async function applyExternalRefundHandler(
   const ticketIdsToRefundSet = args.ticketIdsToRefund
     ? new Set(args.ticketIdsToRefund)
     : null;
+
+  // The refund actions claim these tickets before Stripe, and activation skips
+  // a claimed ticket, so a missing one means a ticket changed hands anyway. The
+  // refund has already committed; log loudly rather than silently intersecting.
+  if (args.ticketIdsToRefund) {
+    const orderTicketIds = new Set(orderTickets.map((ticket) => ticket._id));
+    const missingTicketIds = args.ticketIdsToRefund.filter(
+      (ticketId) => !orderTicketIds.has(ticketId),
+    );
+    if (missingTicketIds.length > 0) {
+      logger.error(
+        'payments',
+        `applyExternalRefund: order ${args.orderId} no longer holds ${missingTicketIds.length} refunded ticket(s): ${missingTicketIds.join(', ')}. Investigate for a ticket that moved after the refund claim.`,
+        {orderId: args.orderId, missingTicketIds},
+      );
+    }
+  }
+
   const ticketsToRefund = ticketIdsToRefundSet
     ? activeTickets.filter((ticket) => ticketIdsToRefundSet.has(ticket._id))
     : (() => {
@@ -989,6 +1008,7 @@ export async function applyExternalRefundHandler(
   for (const ticket of ticketsToRefund) {
     await ctx.db.patch('tickets', ticket._id, {
       status: 'refunded',
+      refundInProgressAt: undefined,
       ...buildTicketRosterProjection({
         ticketId: ticket._id,
         status: 'refunded',

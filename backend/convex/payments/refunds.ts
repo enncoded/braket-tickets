@@ -1,5 +1,10 @@
 import {v} from 'convex/values';
-import {action, internalQuery, type ActionCtx} from '../_generated/server';
+import {
+  action,
+  internalMutation,
+  internalQuery,
+  type ActionCtx,
+} from '../_generated/server';
 import type {Id} from '../_generated/dataModel';
 import {internal} from '../_generated/api';
 import {logger} from '../lib/logger';
@@ -31,8 +36,14 @@ import {loadOrderFinancial} from '../lib/orders/financial_reporting';
 import {isTicketHeldByOrderOwner} from '../lib/orders/access';
 import {
   isRefundedTicketStatus,
+  isUsedTicketStatus,
   isValidTicketStatus,
 } from '../lib/validators/ticketing';
+import {
+  claimTicketsForRefund,
+  releaseRefundClaim,
+  type RefundTicketEligibility,
+} from '../lib/payments/refund_claim';
 
 const orderFinancialResultValidator = v.object({
   orderId: v.id('ticket_orders'),
@@ -43,6 +54,25 @@ const orderFinancialResultValidator = v.object({
   processorFeeCents: v.number(),
 });
 
+async function releaseClaimAfterStripeFailure(
+  ctx: ActionCtx,
+  ticketIds: Id<'tickets'>[],
+): Promise<void> {
+  try {
+    await ctx.runMutation(internal.payments.refunds.releaseRefundTickets, {
+      ticketIds,
+    });
+  } catch (error) {
+    // The marker keeps the ticket from changing hands, which is the safe
+    // direction, but it also blocks check-in until someone clears it by hand.
+    logger.error(
+      'payments',
+      'Failed to clear the pre-Stripe refund claim after Stripe rejected the refund; tickets stay locked against transfer activation',
+      {ticketIds, error},
+    );
+  }
+}
+
 async function executeAndApplyOrderRefund(
   ctx: ActionCtx,
   args: {
@@ -51,6 +81,8 @@ async function executeAndApplyOrderRefund(
     stripePaymentIntentId?: string;
     refundAmountCents: number;
     refundedAmountCents: number;
+    expectedRefundedAmountCents: number;
+    eligibility: RefundTicketEligibility;
     ticketIdsToRefund: Id<'tickets'>[];
     refundedBy: Id<'users'>;
     lostProcessingFeeCents: number;
@@ -61,28 +93,48 @@ async function executeAndApplyOrderRefund(
     stripeIdempotencyKey: string;
   },
 ): Promise<void> {
-  let stripeRefund: StoredProcessorRefundResult | null = null;
-  if (args.refundAmountCents > 0) {
-    const stripePaymentIntentId = args.stripePaymentIntentId;
-    if (!stripePaymentIntentId) {
-      throwInvalidState(
-        ErrorMessages.INVALID_STATE(
-          'order cannot be refunded without a stripePaymentIntentId',
-        ),
-      );
-    }
+  const stripePaymentIntentId = args.stripePaymentIntentId;
+  if (args.refundAmountCents > 0 && !stripePaymentIntentId) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE(
+        'order cannot be refunded without a stripePaymentIntentId',
+      ),
+    );
+  }
 
+  // Serialize against ticket transfer activation: the claim re-reads the
+  // requested tickets under one transaction and marks them, so a transfer that
+  // commits first makes the claim throw before Stripe is called, and a transfer
+  // that commits after skips these tickets instead of moving them.
+  if (args.ticketIdsToRefund.length > 0) {
+    await ctx.runMutation(internal.payments.refunds.claimRefundTickets, {
+      orderId: args.orderId,
+      ticketIds: args.ticketIdsToRefund,
+      expectedRefundedAmountCents: args.expectedRefundedAmountCents,
+      eligibility: args.eligibility,
+    });
+  }
+
+  let stripeRefund: StoredProcessorRefundResult | null = null;
+  if (args.refundAmountCents > 0 && stripePaymentIntentId) {
     // Direct-charge refunds route through the order's snapshotted
     // connectedAccountId. `executeStoredProcessorRefund` resolves that
     // from `ticket_orders.connectedAccountId` so this caller only needs
     // to supply the order id.
-    stripeRefund = await executeStoredProcessorRefund(ctx, {
-      stripePaymentIntentId,
-      orderId: args.orderId,
-      amountCents: args.refundAmountCents,
-      reason: args.stripeReason,
-      stripeIdempotencyKey: args.stripeIdempotencyKey,
-    });
+    try {
+      stripeRefund = await executeStoredProcessorRefund(ctx, {
+        stripePaymentIntentId,
+        orderId: args.orderId,
+        amountCents: args.refundAmountCents,
+        reason: args.stripeReason,
+        stripeIdempotencyKey: args.stripeIdempotencyKey,
+      });
+    } catch (error) {
+      // Stripe did not commit, so the transfer this claim was guarding against
+      // is still safe to activate. Clear the marker and surface the failure.
+      await releaseClaimAfterStripeFailure(ctx, args.ticketIdsToRefund);
+      throw error;
+    }
   }
 
   // Stripe is committed at this point. If applyExternalRefund fails (e.g.
@@ -170,6 +222,36 @@ export const getOrderFinancialInternal = internalQuery({
   },
 });
 
+const refundTicketEligibilityValidator = v.union(
+  v.literal('valid'),
+  v.literal('active'),
+);
+
+/**
+ * Mark the tickets a refund is about to send to Stripe, so transfer activation
+ * leaves them alone while the money is in flight. See `claimTicketsForRefund`.
+ */
+export const claimRefundTickets = internalMutation({
+  args: {
+    orderId: v.id('ticket_orders'),
+    ticketIds: v.array(v.id('tickets')),
+    expectedRefundedAmountCents: v.number(),
+    eligibility: refundTicketEligibilityValidator,
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => claimTicketsForRefund(ctx, args),
+});
+
+/**
+ * Clear the pre-Stripe marker when Stripe rejected the refund, so a later
+ * transfer activation proceeds normally.
+ */
+export const releaseRefundTickets = internalMutation({
+  args: {ticketIds: v.array(v.id('tickets'))},
+  returns: v.null(),
+  handler: async (ctx, args) => releaseRefundClaim(ctx, args),
+});
+
 // Resolve the organizer that owns an order, via the order's event.
 // Used by `requireRefundOrderAction` in refund_processing to gate
 // refund actions on community-admin access (not just root-admin).
@@ -251,10 +333,33 @@ export const refund = action({
 
     const refundAmount = refundInfo.refundableAmount;
     const validTicketCount = refundInfo.validTicketCount;
-    if (
-      validTicketCount === 0 ||
-      (refundAmount === 0 && order.amountCents > 0)
-    ) {
+
+    const tickets = await ctx.runQuery(
+      internal.tickets.public.getTicketsByOrderInternal,
+      {
+        orderId,
+      },
+    );
+
+    if (validTicketCount === 0) {
+      // One transferred ticket plus one checked-in ticket leaves an order with
+      // no unused, owner-held ticket: `forceRefundAll` refuses the detached set
+      // and this path has nothing to refund. Say why instead of returning the
+      // generic message, so the operator does not keep retrying.
+      const usedOwnerHeldTicketCount = tickets.filter(
+        (ticket) =>
+          isUsedTicketStatus(ticket.status) &&
+          isTicketHeldByOrderOwner(ticket, order),
+      ).length;
+      throwInvalidState(
+        ErrorMessages.INVALID_STATE(
+          usedOwnerHeldTicketCount > 0
+            ? 'refund unavailable: this order has a checked-in ticket. Refunds here only cover unused tickets, and a transferred ticket belongs to its holder'
+            : 'no unused tickets available for refund',
+        ),
+      );
+    }
+    if (refundAmount === 0 && order.amountCents > 0) {
       throwInvalidState(
         ErrorMessages.INVALID_STATE('no unused tickets available for refund'),
       );
@@ -270,12 +375,6 @@ export const refund = action({
       );
     }
 
-    const tickets = await ctx.runQuery(
-      internal.tickets.public.getTicketsByOrderInternal,
-      {
-        orderId,
-      },
-    );
     const ticketIdsToRefund = tickets
       .filter(
         (ticket) =>
@@ -305,6 +404,8 @@ export const refund = action({
       stripePaymentIntentId: order.stripePaymentIntentId,
       refundAmountCents: refundAmount,
       refundedAmountCents: nextRefundedAmountCents,
+      expectedRefundedAmountCents: financial?.refundedAmountCents ?? 0,
+      eligibility: 'valid',
       ticketIdsToRefund,
       refundedBy: userId,
       lostProcessingFeeCents: nextLostProcessingFeeCents,
@@ -363,13 +464,18 @@ export const forceRefundAll = action({
       isTicketHeldByOrderOwner(ticket, order),
     );
     if (ownerHeldTickets.length < order.quantity) {
+      const usedOwnerHeldTicketCount = ownerHeldTickets.filter((ticket) =>
+        isUsedTicketStatus(ticket.status),
+      ).length;
       logger.error(
         'payments',
         `forceRefundAll: order ${orderId} holds ${ownerHeldTickets.length} of ${order.quantity} tickets for its owner; refusing to refund a detached ticket set`,
       );
       throwInvalidState(
         ErrorMessages.INVALID_STATE(
-          `order has ${ownerHeldTickets.length} of ${order.quantity} tickets held by its owner, so its ticket set is incomplete`,
+          usedOwnerHeldTicketCount > 0
+            ? `order has ${ownerHeldTickets.length} of ${order.quantity} tickets held by its owner, and its remaining ticket is checked in; refund is unavailable for this order`
+            : `order has ${ownerHeldTickets.length} of ${order.quantity} tickets held by its owner, so its ticket set is incomplete`,
         ),
       );
     }
@@ -420,6 +526,8 @@ export const forceRefundAll = action({
       stripePaymentIntentId: order.stripePaymentIntentId,
       refundAmountCents: refundAmount,
       refundedAmountCents: order.amountCents,
+      expectedRefundedAmountCents: existingRefundedAmount,
+      eligibility: 'active',
       ticketIdsToRefund,
       refundedBy: userId,
       lostProcessingFeeCents,
@@ -512,6 +620,8 @@ export const refundTicket = action({
       stripePaymentIntentId: refundInfo.orderStripePaymentIntentId,
       refundAmountCents: refundAmount,
       refundedAmountCents: nextRefundedAmountCents,
+      expectedRefundedAmountCents: financial?.refundedAmountCents ?? 0,
+      eligibility: 'valid',
       ticketIdsToRefund: [args.ticketId],
       refundedBy: userId,
       lostProcessingFeeCents: nextLostProcessingFeeCents,
