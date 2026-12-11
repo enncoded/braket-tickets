@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {Id} from '../_generated/dataModel';
-import {buildOrderTicketPdfArtifacts} from './actions';
+import {buildOrderTicketPdfArtifacts} from '../lib/ticket_pdf';
 
 describe('ticket PDF action helpers', () => {
   it('builds one PDF artifact per ticket in an order', async () => {
