@@ -452,9 +452,13 @@ const schemaTables = {
      * Set in the same transaction that commits a refund to Stripe, so the
      * ticket cannot change hands once the buyer's money is in flight.
      *
-     * Activation of a transfer skips a ticket that carries this marker, and a
-     * failed Stripe call clears it so a later activation proceeds normally.
-     * `applyExternalRefund` clears it when the ticket turns `refunded`.
+     * Activation of a transfer skips a ticket that carries this marker, and
+     * resale listing, resale settlement and check-in all refuse it. A failed
+     * or uncertain Stripe call keeps the marker, because the refund may have
+     * committed before the error surfaced; an operator verifies the refund in
+     * Stripe and clears the marker by hand (see the refund runbook).
+     * `applyExternalRefund` and resale settlement clear it when the ticket
+     * turns `refunded`.
      */
     refundInProgressAt: v.optional(v.number()),
     /**

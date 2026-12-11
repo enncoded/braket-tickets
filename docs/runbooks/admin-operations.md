@@ -85,6 +85,7 @@ Keep these verified behaviors in mind:
 - root admins, event admins, and scanners for that specific event can check in
 - a `listed` resale listing is auto-cancelled so the seller can check in
 - a `pending` resale listing blocks entry
+- a ticket with an in-flight refund claim cannot be listed for resale, and an active resale listing blocks an admin refund claim; resolve the listing or the claim first
 - a successful ticket check-in sets the ticket status to `used`
 - a successful guest check-in sets `checkedInAt` and `checkedInBy`
 

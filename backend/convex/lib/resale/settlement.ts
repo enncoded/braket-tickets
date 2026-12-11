@@ -15,6 +15,7 @@ import {stripePool} from '../../lib/resilience';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {generateTicketScanCode} from '../../lib/ticket_scan_codes';
 import {executeStoredProcessorRefund} from '../payments/refund_processing';
+import {hasRefundClaim} from '../payments/refund_claim';
 import {generateStripeIdempotencyKey} from '../payments/refunds';
 import {appendFinancialEvent} from '../orders/financial_events';
 import {loadOrderFinancial} from '../orders/financial_reporting';
@@ -449,6 +450,15 @@ async function preflightResaleFinalization(
       ErrorMessages.INVALID_STATE('seller ticket is not transferable'),
     );
   }
+  // A refund claim owns this ticket until it is released or applied. Settling
+  // the resale listing now would hand the seat to the buyer while the admin
+  // refund is still in flight, and the refund would later settle against a
+  // ticket resale already took. Fail closed; the listing is not settled.
+  if (hasRefundClaim(sellerTicket)) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller ticket is being refunded'),
+    );
+  }
   if (order.tier !== sellerTicket.tier) {
     logger.error(
       'resale',
@@ -574,8 +584,17 @@ export function deriveResaleSettlement(
  * Net sold count is unchanged — primary inventory already accounted for the
  * seat at the original sale. Two-write pattern on buyer ticket is required
  * by `buildTicketRosterProjection` (needs real ticket id).
+ *
+ * Refunding the seller ticket clears any refund-claim marker in the same
+ * write. The preflight refuses a claimed ticket, so production normally never
+ * reaches this with a marker set; clearing here is the invariant that a
+ * refunded ticket can never carry a stale claim (for example a marker written
+ * by an interleaving path or an older build).
+ *
+ * @internal Exported for unit tests only. Production callers go through
+ * `finalizeResaleState`.
  */
-async function applyResaleTicketTransfer(
+export async function applyResaleTicketTransfer(
   ctx: ResaleSettlementMutationCtx,
   order: Doc<'ticket_orders'>,
   sellerTicket: Doc<'tickets'>,
@@ -614,6 +633,8 @@ async function applyResaleTicketTransfer(
 
   await ctx.db.patch('tickets', sellerTicket._id, {
     status: 'refunded',
+    refundInProgressAt: undefined,
+    refundClaimKey: undefined,
     ...buildTicketRosterProjection({
       ticketId: sellerTicket._id,
       status: 'refunded',
