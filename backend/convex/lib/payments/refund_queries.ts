@@ -98,9 +98,9 @@ export async function getSingleTicketRefundInfo(
       reason: 'Order has no refundable tickets',
     };
   }
-  // A transfer keeps `orderId` so the recipient can resell, but the ticket is
-  // held by the recipient. Refunding it would pay the original buyer back for
-  // a seat somebody else now holds.
+  // Defense in depth: a transferred ticket normally has no `orderId`, but if a
+  // ticket still carries this order's id while somebody else holds it,
+  // refunding it would pay the original buyer for a seat they no longer hold.
   if (!isTicketHeldByOrderOwner(ticket, order)) {
     return {
       refundAmount: 0,
@@ -156,9 +156,8 @@ export async function getRefundableAmountForOrder(
 
   const tickets = await getOrderTickets(ctx, orderId);
   // The order's quantity is the denominator, not the number of rows still
-  // attached. A transfer keeps `orderId` so the recipient can resell, so the
-  // transferred ticket is still in this read but is no longer the order
-  // owner's to refund.
+  // attached. A transferred ticket has its `orderId` cleared, so it is absent
+  // from this read and only the owner-held rows count as refundable.
   const totalTicketCount = order.quantity;
   const validTicketCount = tickets.filter(
     (ticket) =>

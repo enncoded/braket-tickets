@@ -393,7 +393,7 @@ describe('ticket transfers', () => {
   });
 
   describe('activateTransfer', () => {
-    it('moves ownership, rotates the scan token and keeps the order for resale', async () => {
+    it('moves ownership, rotates the scan token and clears the order', async () => {
       const f = await seedFixture();
       const recipientEmail = await emailOf(f.t, f.recipientId);
       const before = await readTicket(f.t, f.ticketId);
@@ -407,7 +407,7 @@ describe('ticket transfers', () => {
 
       const ticket = await readTicket(f.t, f.ticketId);
       expect(ticket?.userId).toBe(f.recipientId);
-      expect(ticket?.orderId).toBe(f.orderId);
+      expect(ticket?.orderId).toBeUndefined();
       expect(ticket?.guestSessionId).toBeUndefined();
       expect(ticket?.pendingTransferId).toBeUndefined();
       expect(ticket?.status).toBe('valid');
@@ -674,7 +674,7 @@ describe('ticket transfers', () => {
       ).rejects.toThrow(/not issued through a purchase/i);
     });
 
-    it('lets the recipient list a transferred ticket for resale', async () => {
+    it('refuses to list a transferred ticket for resale', async () => {
       const f = await seedFixture({resaleEnabled: true});
       const recipientEmail = await emailOf(f.t, f.recipientId);
 
@@ -682,11 +682,13 @@ describe('ticket transfers', () => {
       vi.setSystemTime(new Date(AFTER_WINDOW));
       await activate(f.t, transferId);
 
-      const listingId = await asRecipient(f).mutation(
-        api.resale.listings.listTicketForResale,
-        {ticketId: f.ticketId},
-      );
-      expect(listingId).toBeTruthy();
+      // Activation cleared `orderId`, so the recipient holds a ticket with no
+      // purchase behind it and the platform will not list it.
+      await expect(
+        asRecipient(f).mutation(api.resale.listings.listTicketForResale, {
+          ticketId: f.ticketId,
+        }),
+      ).rejects.toThrow(/not issued through a purchase/i);
     });
   });
 });

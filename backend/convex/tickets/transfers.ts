@@ -327,10 +327,10 @@ export const getMyPendingTransfers = query({
  * why a refund during the window needs no transfer-specific handling.
  *
  * The QR token is rotated on the way in, so the sender's downloaded PDF stops
- * resolving at the door. `orderId` is kept so the recipient can resell, and the
- * refund paths tell the ticket apart from the order owner's own tickets by
- * `userId`. `guestSessionId` is cleared because the recipient is a registered
- * user, not the sender's guest session.
+ * resolving at the door. `orderId` is cleared, so the recipient's ticket has no
+ * purchase behind it and cannot be listed for resale on the platform; the
+ * platform does not handle money between users. `guestSessionId` is cleared
+ * because the recipient is a registered user, not the sender's guest session.
  *
  * @internal
  */
@@ -375,6 +375,7 @@ export const activateTransfer = internalMutation({
 
     await ctx.db.patch('tickets', ticket._id, {
       userId: transfer.recipientId,
+      orderId: undefined,
       qrCode: generateTicketScanCode(),
       guestSessionId: undefined,
       pendingTransferId: undefined,
