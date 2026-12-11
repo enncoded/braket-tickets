@@ -87,7 +87,7 @@ Open checkout orders are released by the event cancellation path; they should no
 
 **Force Refund All** fails closed when the order's ticket set is incomplete. The message reads `Cannot perform action: order has 0 of 1 tickets held by its owner, so its ticket set is incomplete`, and the same numbers appear in the `payments` log line.
 
-The usual cause is a transfer. A transfer keeps the ticket's `orderId` so the recipient can resell, but the ticket is held by the recipient, not the order's owner. Refunding the whole order would pay the buyer back for a seat that another account now holds, with no ticket left in the order to invalidate. The guard is deliberate; do not work around it in the database.
+The usual cause is a transfer. Activation clears the ticket's `orderId`, so the ticket is no longer part of the order's ticket set and is held by the recipient, not the order's owner. Refunding the whole order would pay the buyer back for a seat that another account now holds, with no ticket left in the order to invalidate. The guard is deliberate; do not work around it in the database.
 
 To finish the refund:
 

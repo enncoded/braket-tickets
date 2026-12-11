@@ -467,7 +467,7 @@ Resale is how buyers get into sold-out events and how sellers recoup costs when 
 4. While listed, the seller can cancel the listing. Cancellation removes it from the queue. The original ticket remains theirs.
 5. When a buyer purchases the ticket, the listing transitions to completed. The seller is refunded (minus the event's resale fee) and their original ticket is marked transferred.
 
-A ticket received by transfer is resellable. The resale settlement refunds the order that originally paid for it.
+A transferred ticket has no order and cannot be listed on the platform. The platform does not handle money between users; any payment is settled outside it.
 
 **Failure modes**
 
@@ -520,7 +520,7 @@ A ticket received by transfer is resellable. The resale settlement refunds the o
 4. The sender can undo until that moment. Undoing leaves the ticket exactly where it was.
 5. When the window closes, the ticket moves. The recipient owns it, the QR changes so the sender's saved PDF stops scanning, and the recipient gets a fresh PDF by email.
 6. The recipient appears on the event roster under their own name.
-7. The recipient can list the ticket for resale like any other ticket they hold.
+7. The recipient can transfer the ticket onward the same way. A transferred ticket has no order, so it cannot be listed on the platform; the platform does not handle money between users, and any payment is settled outside it.
 
 **Failure modes**
 

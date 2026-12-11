@@ -21,9 +21,9 @@ type Fixture = {
 };
 
 /**
- * A quantity-2 order with one ticket transferred to another user. The order
- * still holds both tickets' `orderId` so the recipient can resell, but only the
- * kept ticket is still the order owner's to refund.
+ * A quantity-2 order with one ticket transferred to another user. Activation
+ * clears the transferred ticket's `orderId`, so the order's `by_order` read
+ * returns only the kept ticket. The order still sold two tickets.
  */
 async function seedTransferredOrder(): Promise<Fixture> {
   const t = convexTest();
@@ -146,18 +146,22 @@ describe('refund queries after a transfer', () => {
         ticketsRefunded: 1,
       });
 
-      const tickets = await f.t.run(async (ctx) =>
+      const orderTickets = await f.t.run(async (ctx) =>
         ctx.db
           .query('tickets')
           .withIndex('by_order', (q) => q.eq('orderId', f.orderId))
           .collect(),
       );
       expect(
-        tickets.filter((ticket) => ticket.status === 'refunded'),
+        orderTickets.filter((ticket) => ticket.status === 'refunded'),
       ).toHaveLength(1);
-      expect(
-        tickets.find((ticket) => ticket._id === f.transferredTicketId)?.status,
-      ).toBe('valid');
+
+      // The transferred ticket no longer carries `orderId`, so it is absent
+      // from the order's read; fetch it by id instead.
+      const transferredTicket = await f.t.run((ctx) =>
+        ctx.db.get('tickets', f.transferredTicketId),
+      );
+      expect(transferredTicket?.status).toBe('valid');
     } finally {
       if (originalIsTest === undefined) {
         delete process.env['IS_TEST'];
@@ -167,16 +171,19 @@ describe('refund queries after a transfer', () => {
     }
   });
 
-  it('refuses a single-ticket refund for a ticket held by the recipient', async () => {
+  it('refuses a single-ticket refund for a transferred ticket', async () => {
     const f = await seedTransferredOrder();
     const adminId = await seedRootAdmin(f.t);
 
+    // Activation cleared `orderId`. `refundTicket` authorizes through the
+    // ticket's order before it reads refund info, so a ticket with no order is
+    // refused as unauthorized rather than as a transferred ticket.
     await expect(
       f.t
         .withIdentity({subject: adminId})
         .action(api.payments.refunds.refundTicket, {
           ticketId: f.transferredTicketId,
         }),
-    ).rejects.toThrow(/transferred/i);
+    ).rejects.toThrow(/unauthorized/i);
   });
 });
