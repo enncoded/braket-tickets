@@ -339,13 +339,27 @@ await emailHarness.expectText(/expected text/i);
 
 // Click a link in the email (extracts href and navigates)
 await emailHarness.clickLink(/link text/i);
-
-// Verify attachment exists
-await emailHarness.expectAttachment('ticket.pdf');
-
-// Verify QR code image exists
-await emailHarness.expectQRCode();
 ```
+
+**Attachments and QR payloads are not captured by EmailHarness.** The
+`testEmails` row records attachment metadata only (`filename`, `contentType`,
+`cid`, `size`), not the bytes. The harness renders the captured HTML with
+`setContent`, so CID images do not resolve and there is no attachment UI to
+assert against; `expectAttachment()` and `expectQRCode()` look for Ethereal
+preview DOM that the local row-capture path never produces. Do not use them for
+transfer or purchase assertions.
+
+To inspect the PDF and the QR payload that a ticket email carries, use the
+payload dump in `frontend/e2e/transfer.e2e-spec.ts` (scenario 5). It calls
+`api.testing.tickets_node.getTicketPdfBase64` — the same ticket builder the
+transfer email uses — and writes, per ticket, under `/tmp/braket-payloads/`:
+
+- `token-<ticket>.txt` — the raw scan token and the `TICKET:<token>` payload,
+  one per line
+- `pdf-<ticket>.b64.txt` — the `data:application/pdf;base64,...` data URL
+- `pdf-<ticket>.pdf` — the decoded PDF bytes
+
+The dump is test-only (`IS_TEST`) and does not widen the `testEmails` schema.
 
 ### Running Email E2E Tests
 
@@ -371,6 +385,11 @@ testEmails: defineTable({
   to: v.string(),
   subject: v.string(),
   html: v.string(), // Contains rendered email HTML in test mode
+  text: v.optional(v.string()),
+  headers: v.optional(v.record(v.string(), v.string())),
+  // Attachment metadata only: filename, contentType, cid, size. Bytes are not
+  // captured. Use the payload dump for the PDF itself.
+  attachments: v.optional(v.array(/* ... */)),
 });
 ```
 

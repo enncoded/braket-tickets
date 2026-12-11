@@ -157,6 +157,13 @@ class TicketCardHarness extends ComponentHarness {
     return src !== null && src.length > 0;
   }
 
+  /** The QR image's src (a PNG data URL) for decoding in an E2E spec. */
+  async getQrImageSrc(): Promise<string | null> {
+    const img = await this.locatorForOptional('app-qr img')();
+    if (!img) return null;
+    return img.getAttribute('src');
+  }
+
   async hasDownloadPdfButton(): Promise<boolean> {
     const btn = await this.locatorForOptional(
       '[data-testid="ticket-download-pdf"]',
