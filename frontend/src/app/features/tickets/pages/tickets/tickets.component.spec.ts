@@ -13,6 +13,7 @@ import {
 import {signal} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {ZardTicketsHarness} from './tickets.component.harness';
+import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {provideRouter} from '@angular/router';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {toast} from 'ngx-sonner';
@@ -475,6 +476,14 @@ describe('TicketsComponent', () => {
       expect(await card.hasTransferPanel()).toBe(true);
     });
 
+    it('should focus the email input when the transfer panel opens', async () => {
+      const card = await openTransferPanel();
+      await waitForHarnessCondition(() => card.isTransferEmailInputFocused(), {
+        description: 'transfer email input focus',
+      });
+      expect(await card.isTransferEmailInputFocused()).toBe(true);
+    });
+
     it('should reject a blank recipient email', async () => {
       const card = await openTransferPanel();
       await card.clickValidateTransferRecipient();
@@ -512,6 +521,36 @@ describe('TicketsComponent', () => {
       expect(paymentServiceMock.initiateTransfer).not.toHaveBeenCalled();
     });
 
+    it('should focus the confirm button when the confirmation opens', async () => {
+      const card = await openTransferPanel();
+      await card.enterTransferEmail('friend@example.com');
+      fixture.detectChanges();
+      await card.clickValidateTransferRecipient();
+      fixture.detectChanges();
+
+      await waitForHarnessCondition(
+        () => card.isTransferConfirmButtonFocused(),
+        {description: 'transfer confirm button focus'},
+      );
+      expect(await card.isTransferConfirmButtonFocused()).toBe(true);
+    });
+
+    it('should focus the validate button when the confirmation is dismissed', async () => {
+      const card = await openTransferPanel();
+      await card.enterTransferEmail('friend@example.com');
+      fixture.detectChanges();
+      await card.clickValidateTransferRecipient();
+      fixture.detectChanges();
+      await card.clickCancelTransferConfirmation();
+      fixture.detectChanges();
+
+      await waitForHarnessCondition(
+        () => card.isTransferValidateButtonFocused(),
+        {description: 'transfer validate button focus'},
+      );
+      expect(await card.isTransferValidateButtonFocused()).toBe(true);
+    });
+
     it('should call initiateTransfer after confirmation', async () => {
       const card = await openTransferPanel();
       await card.enterTransferEmail('friend@example.com');
@@ -539,6 +578,26 @@ describe('TicketsComponent', () => {
 
       expect(await card.hasTransferPanel()).toBe(false);
       expect(toast.success).toHaveBeenCalled();
+    });
+
+    it('should close the transfer panel from the cancel button', async () => {
+      const card = await openTransferPanel();
+      await card.clickCancelTransferFlow();
+      fixture.detectChanges();
+
+      expect(await card.hasTransferPanel()).toBe(false);
+      expect(await card.hasTransferButton()).toBe(true);
+    });
+
+    it('should focus the trigger when the transfer panel closes', async () => {
+      const card = await openTransferPanel();
+      await card.clickCancelTransferFlow();
+      fixture.detectChanges();
+
+      await waitForHarnessCondition(() => card.isTransferTriggerFocused(), {
+        description: 'transfer trigger focus',
+      });
+      expect(await card.isTransferTriggerFocused()).toBe(true);
     });
 
     it('should show the backend rejection message on send failure', async () => {
@@ -592,6 +651,34 @@ describe('TicketsComponent', () => {
       );
     });
 
+    it('should flip undo at activateAt when the ticker reaches it', async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+        pendingTransfersValue.set([
+          makePendingTransfer({activateAt: Date.now() + 5000}),
+        ]);
+        fixture.detectChanges();
+        TestBed.tick();
+        fixture.detectChanges();
+
+        const card = await harness.getTicketCard(0);
+        expect(await card.hasUndoTransferButton()).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(5000);
+        TestBed.tick();
+        fixture.detectChanges();
+
+        expect(await card.hasUndoTransferButton()).toBe(false);
+        expect(await card.hasPendingTransferBanner()).toBe(true);
+        expect(await card.getPendingTransferBannerText()).toContain(
+          'undo window has closed',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('should hide the transfer button while a transfer is pending', async () => {
       pendingTransfersValue.set([makePendingTransfer()]);
       fixture.detectChanges();
@@ -600,6 +687,21 @@ describe('TicketsComponent', () => {
 
       const card = await harness.getTicketCard(0);
       expect(await card.hasTransferButton()).toBe(false);
+    });
+
+    it('should hide the resale button while the transfer panel is open', async () => {
+      const card = await openTransferPanel();
+      expect(await card.hasListForResaleButton()).toBe(false);
+    });
+
+    it('should hide the resale button while a transfer is pending', async () => {
+      pendingTransfersValue.set([makePendingTransfer()]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasListForResaleButton()).toBe(false);
     });
 
     it('should call undoTransfer from the banner', async () => {
@@ -617,6 +719,36 @@ describe('TicketsComponent', () => {
       pendingTransfersValue.set([]);
       fixture.detectChanges();
       expect(await card.hasPendingTransferBanner()).toBe(false);
+    });
+
+    it('should start a second undo while the first is in flight', async () => {
+      let resolveFirst!: () => void;
+      paymentServiceMock.undoTransfer.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        }),
+      );
+      paymentServiceMock.undoTransfer.mockResolvedValueOnce(undefined);
+      ticketsValue.set([makeTicket({_id: 'T1'}), makeTicket({_id: 'T2'})]);
+      pendingTransfersValue.set([
+        makePendingTransfer({transferId: 'TR1', ticketId: 'T1'}),
+        makePendingTransfer({transferId: 'TR2', ticketId: 'T2'}),
+      ]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const firstCard = await harness.getTicketCard(0);
+      const secondCard = await harness.getTicketCard(1);
+      await firstCard.clickUndoTransfer();
+      await secondCard.clickUndoTransfer();
+      await fixture.whenStable();
+
+      expect(paymentServiceMock.undoTransfer).toHaveBeenCalledWith('TR1');
+      expect(paymentServiceMock.undoTransfer).toHaveBeenCalledWith('TR2');
+
+      resolveFirst();
+      await fixture.whenStable();
     });
   });
 

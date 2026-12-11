@@ -149,4 +149,39 @@ export class TicketTransferControlsHarness extends ComponentHarness {
     )();
     await button.click();
   }
+
+  async isUndoTransferDisabled(): Promise<boolean> {
+    const button = await this.locatorFor(
+      '[data-testid="ticket-undo-transfer"]',
+    )();
+    return (await button.getAttribute('disabled')) !== null;
+  }
+
+  async isOpenButtonFocused(): Promise<boolean> {
+    const button = await this.locatorFor(
+      '[data-testid="ticket-transfer-open"]',
+    )();
+    return button.isFocused();
+  }
+
+  async isEmailInputFocused(): Promise<boolean> {
+    const input = await this.locatorFor(
+      '[data-testid="transfer-email-input"]',
+    )();
+    return input.isFocused();
+  }
+
+  async isConfirmButtonFocused(): Promise<boolean> {
+    const button = await this.locatorFor(
+      '[data-testid="transfer-confirm-button"]',
+    )();
+    return button.isFocused();
+  }
+
+  async isValidateButtonFocused(): Promise<boolean> {
+    const button = await this.locatorFor(
+      '[data-testid="transfer-validate-button"]',
+    )();
+    return button.isFocused();
+  }
 }

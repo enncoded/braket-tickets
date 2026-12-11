@@ -20,6 +20,26 @@ export interface TicketTransferConfirmation {
   recipientEmail: string;
 }
 
+function safeTicketId(ticketId: string): string {
+  return ticketId.replace(/[^A-Za-z0-9_-]/g, '-');
+}
+
+export function transferTriggerId(ticketId: string): string {
+  return `ticket-transfer-open-${safeTicketId(ticketId)}`;
+}
+
+export function transferEmailInputId(ticketId: string): string {
+  return `ticket-transfer-email-${safeTicketId(ticketId)}`;
+}
+
+export function transferConfirmButtonId(ticketId: string): string {
+  return `ticket-transfer-confirm-${safeTicketId(ticketId)}`;
+}
+
+export function transferValidateButtonId(ticketId: string): string {
+  return `ticket-transfer-validate-${safeTicketId(ticketId)}`;
+}
+
 @Component({
   selector: 'app-ticket-transfer-controls',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -28,13 +48,11 @@ export interface TicketTransferConfirmation {
     @if (pendingTransfer(); as pending) {
       <div
         data-testid="pending-transfer-banner"
-        role="status"
-        aria-live="polite"
         class="mt-4 w-full space-y-2 rounded-lg border border-warning/30 bg-warning/10 p-3"
       >
         <div class="flex items-start gap-2">
           <z-icon zType="send" class="mt-0.5 shrink-0 text-warning" />
-          <div class="min-w-0">
+          <div class="min-w-0" role="status" aria-live="polite">
             <p class="font-mono text-xs tracking-widest text-warning uppercase">
               Transfer pending
             </p>
@@ -171,6 +189,7 @@ export interface TicketTransferConfirmation {
                     zType="default"
                     class="min-h-11 font-mono text-xs tracking-widest uppercase"
                     data-testid="transfer-confirm-button"
+                    [id]="confirmButtonId()"
                     [zDisabled]="isTransferring()"
                     [attr.aria-busy]="isTransferring()"
                     (click)="confirmRequested.emit()"
@@ -205,6 +224,7 @@ export interface TicketTransferConfirmation {
                 zType="default"
                 class="min-h-11 font-mono text-xs tracking-widest uppercase"
                 data-testid="transfer-validate-button"
+                [id]="validateButtonId()"
                 [zDisabled]="isTransferring()"
                 (click)="validateRequested.emit()"
               >
@@ -232,6 +252,7 @@ export interface TicketTransferConfirmation {
         zType="outline"
         class="mt-3 min-h-11 w-full border-border/50 font-mono text-xs tracking-widest text-muted-foreground uppercase hover:text-foreground"
         data-testid="ticket-transfer-open"
+        [id]="triggerId()"
         aria-label="Transfer this ticket"
         [zDisabled]="isBusy()"
         (click)="openRequested.emit()"
@@ -252,7 +273,7 @@ export class TicketTransferControlsComponent {
   readonly isBusy = input.required<boolean>();
   readonly pendingTransfer = input.required<PendingTicketTransfer | null>();
   readonly now = input.required<number>();
-  readonly undoingTransferId = input.required<string | null>();
+  readonly undoingTransferIds = input.required<ReadonlySet<string>>();
 
   readonly openRequested = output<void>();
   readonly closeRequested = output<void>();
@@ -264,7 +285,6 @@ export class TicketTransferControlsComponent {
 
   readonly hasError = computed(() => this.error() !== null);
 
-  /** The confirmation panel is only valid for the ticket it names. */
   readonly isConfirming = computed(
     () => this.confirmation()?.ticketId === this.ticket()._id,
   );
@@ -276,14 +296,23 @@ export class TicketTransferControlsComponent {
 
   readonly isUndoing = computed(() => {
     const pending = this.pendingTransfer();
-    return pending !== null && this.undoingTransferId() === pending.transferId;
+    return (
+      pending !== null && this.undoingTransferIds().has(pending.transferId)
+    );
   });
 
-  readonly emailInputId = computed(
-    () => `ticket-transfer-email-${this.safeTicketId()}`,
+  readonly triggerId = computed(() => transferTriggerId(this.ticket()._id));
+  readonly emailInputId = computed(() =>
+    transferEmailInputId(this.ticket()._id),
+  );
+  readonly confirmButtonId = computed(() =>
+    transferConfirmButtonId(this.ticket()._id),
+  );
+  readonly validateButtonId = computed(() =>
+    transferValidateButtonId(this.ticket()._id),
   );
   readonly errorId = computed(
-    () => `ticket-transfer-error-${this.safeTicketId()}`,
+    () => `ticket-transfer-error-${safeTicketId(this.ticket()._id)}`,
   );
 
   formatDeadline(activateAt: number): string {
@@ -304,9 +333,5 @@ export class TicketTransferControlsComponent {
     event.preventDefault();
     if (this.isConfirming()) return;
     this.validateRequested.emit();
-  }
-
-  private safeTicketId(): string {
-    return this.ticket()._id.replace(/[^A-Za-z0-9_-]/g, '-');
   }
 }

@@ -252,6 +252,32 @@ class TicketCardHarness extends ComponentHarness {
     if (!controls) throw new Error('Transfer controls not found');
     await controls.clickUndoTransfer();
   }
+
+  async clickCancelTransferConfirmation(): Promise<void> {
+    const controls = await this.getTransferControls();
+    if (!controls) throw new Error('Transfer controls not found');
+    await controls.clickCancelConfirmation();
+  }
+
+  async isTransferTriggerFocused(): Promise<boolean> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.isOpenButtonFocused() : false;
+  }
+
+  async isTransferEmailInputFocused(): Promise<boolean> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.isEmailInputFocused() : false;
+  }
+
+  async isTransferConfirmButtonFocused(): Promise<boolean> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.isConfirmButtonFocused() : false;
+  }
+
+  async isTransferValidateButtonFocused(): Promise<boolean> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.isValidateButtonFocused() : false;
+  }
 }
 
 export class ZardTicketsHarness extends ComponentHarness {

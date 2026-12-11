@@ -34,7 +34,13 @@ import {
   type PendingTicketTransfer,
   type Ticket,
 } from '../../models/ticket.model';
-import {TicketTransferControlsComponent} from './ticket-transfer-controls.component';
+import {
+  TicketTransferControlsComponent,
+  transferConfirmButtonId,
+  transferEmailInputId,
+  transferTriggerId,
+  transferValidateButtonId,
+} from './ticket-transfer-controls.component';
 import {TicketTransferState} from './ticket-transfer-state';
 import {type BatchAvailability} from '@/features/admin/services/events.service';
 import type {ResaleListingStatus} from '@shared/domain/resale-listing-status';
@@ -237,10 +243,69 @@ export class TicketsComponent {
     if (this.isTransferBusy()) return;
     this.resaleConfirmationTicketId.set(null);
     this.transfer.open(ticketId);
+    this.focusTransferEmailInput(ticketId);
   }
 
   closeTransferFlow(ticketId: string): void {
     this.transfer.close(ticketId);
+    this.focusTransferTrigger(ticketId);
+  }
+
+  validateTransferRecipient(ticketId: string): void {
+    this.transfer.validateRecipient(ticketId);
+    this.focusTransferConfirmButton(ticketId);
+  }
+
+  clearTransferConfirmation(ticketId: string): void {
+    this.transfer.clearConfirmation();
+    this.focusTransferValidateButton(ticketId);
+  }
+
+  confirmTransferTicket(ticketId: string): void {
+    void this.transfer.start(ticketId).then(() => {
+      if (this.transfer.flowTicketId() !== ticketId) {
+        this.focusTransferTrigger(ticketId);
+      }
+    });
+  }
+
+  private focusTransferEmailInput(ticketId: string): void {
+    this.focusAfterRender(
+      transferEmailInputId(ticketId),
+      () => this.transfer.flowTicketId() === ticketId,
+    );
+  }
+
+  private focusTransferConfirmButton(ticketId: string): void {
+    this.focusAfterRender(
+      transferConfirmButtonId(ticketId),
+      () => this.transfer.confirmation()?.ticketId === ticketId,
+    );
+  }
+
+  private focusTransferValidateButton(ticketId: string): void {
+    this.focusAfterRender(
+      transferValidateButtonId(ticketId),
+      () => this.transfer.flowTicketId() === ticketId,
+    );
+  }
+
+  private focusTransferTrigger(ticketId: string): void {
+    this.focusAfterRender(
+      transferTriggerId(ticketId),
+      () => this.transfer.flowTicketId() !== ticketId,
+    );
+  }
+
+  private focusAfterRender(elementId: string, guard?: () => boolean): void {
+    runInInjectionContext(this.injector, () => {
+      afterNextRender({
+        write: () => {
+          if (guard && !guard()) return;
+          this.browser.focusElementById(elementId);
+        },
+      });
+    });
   }
 
   /** QR payload for a ticket, matching the backend PDF generator. */
@@ -358,14 +423,10 @@ export class TicketsComponent {
   }
 
   private focusConfirmResaleButton(ticketId: string): void {
-    runInInjectionContext(this.injector, () => {
-      afterNextRender({
-        write: () => {
-          if (this.resaleConfirmationTicketId() !== ticketId) return;
-          this.browser.focusElementById(this.resaleConfirmButtonId(ticketId));
-        },
-      });
-    });
+    this.focusAfterRender(
+      this.resaleConfirmButtonId(ticketId),
+      () => this.resaleConfirmationTicketId() === ticketId,
+    );
   }
 
   async cancelResaleListing(listingId: string, ticketId: string) {

@@ -22,7 +22,7 @@ export class TicketTransferState {
 
   readonly flowTicketId = signal<string | null>(null);
   readonly isTransferringTicket = signal<string | null>(null);
-  readonly isUndoingTransfer = signal<string | null>(null);
+  readonly undoingTransferIds = signal<ReadonlySet<string>>(new Set());
   readonly confirmation = signal<TicketTransferConfirmation | null>(null);
   readonly error = signal<string | null>(null);
   readonly errorTicketId = signal<string | null>(null);
@@ -112,17 +112,30 @@ export class TicketTransferState {
     }
   }
 
+  isUndoing(transferId: string): boolean {
+    return this.undoingTransferIds().has(transferId);
+  }
+
   async undo(pending: PendingTicketTransfer): Promise<void> {
-    if (this.isUndoingTransfer() !== null) return;
-    this.isUndoingTransfer.set(pending.transferId);
+    const transferId = pending.transferId;
+    if (this.isUndoing(transferId)) return;
+    this.undoingTransferIds.update((current) => {
+      const next = new Set(current);
+      next.add(transferId);
+      return next;
+    });
     try {
-      await this.paymentService.undoTransfer(pending.transferId);
+      await this.paymentService.undoTransfer(transferId);
       toast.success('Transfer undone.');
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err));
       logger.error('Failed to undo ticket transfer', err);
     } finally {
-      this.isUndoingTransfer.set(null);
+      this.undoingTransferIds.update((current) => {
+        const next = new Set(current);
+        next.delete(transferId);
+        return next;
+      });
     }
   }
 
@@ -143,7 +156,7 @@ export class TicketTransferState {
 
   isBusy(): boolean {
     return (
-      this.isTransferringTicket() !== null || this.isUndoingTransfer() !== null
+      this.isTransferringTicket() !== null || this.undoingTransferIds().size > 0
     );
   }
 

@@ -225,13 +225,15 @@
                   [isBusy]="isTransferBusy()"
                   [pendingTransfer]="getPendingTransfer(ticket._id) ?? null"
                   [now]="transfer.now()"
-                  [undoingTransferId]="transfer.isUndoingTransfer()"
+                  [undoingTransferIds]="transfer.undoingTransferIds()"
                   (openRequested)="openTransferFlow(ticket._id)"
                   (closeRequested)="closeTransferFlow(ticket._id)"
                   (emailChange)="transfer.updateEmail(ticket._id, $event)"
-                  (validateRequested)="transfer.validateRecipient(ticket._id)"
-                  (confirmRequested)="transfer.start(ticket._id)"
-                  (clearConfirmationRequested)="transfer.clearConfirmation()"
+                  (validateRequested)="validateTransferRecipient(ticket._id)"
+                  (confirmRequested)="confirmTransferTicket(ticket._id)"
+                  (clearConfirmationRequested)="
+                    clearTransferConfirmation(ticket._id)
+                  "
                   (undoRequested)="transfer.undo($event)"
                 />
               }

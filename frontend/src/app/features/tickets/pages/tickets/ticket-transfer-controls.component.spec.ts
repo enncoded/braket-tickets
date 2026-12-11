@@ -29,7 +29,7 @@ import {
     [isBusy]="isBusy()"
     [pendingTransfer]="pendingTransfer()"
     [now]="now()"
-    [undoingTransferId]="undoingTransferId()"
+    [undoingTransferIds]="undoingTransferIds()"
     (openRequested)="opened = opened + 1"
     (closeRequested)="closed = closed + 1"
     (emailChange)="lastEmail = $event"
@@ -50,7 +50,7 @@ class TestHostComponent {
   readonly isBusy = signal(false);
   readonly pendingTransfer = signal<PendingTicketTransfer | null>(null);
   readonly now = signal(Date.now());
-  readonly undoingTransferId = signal<string | null>(null);
+  readonly undoingTransferIds = signal<ReadonlySet<string>>(new Set());
 
   opened = 0;
   closed = 0;
@@ -106,6 +106,15 @@ describe('TicketTransferControlsComponent', () => {
     expect(await harness.getEmailInputValue()).toBe('friend@example.com');
 
     await harness.clickValidate();
+    expect(host.validated).toBe(1);
+  });
+
+  it('emits validateRequested when Enter is pressed in the email input', async () => {
+    host.isOpen.set(true);
+    fixture.detectChanges();
+    await harness.enterEmail('friend@example.com');
+    await harness.pressEnterInEmail();
+
     expect(host.validated).toBe(1);
   });
 
@@ -206,6 +215,22 @@ describe('TicketTransferControlsComponent', () => {
       expect(await harness.getPendingTransferBannerText()).toContain(
         'undo window has closed',
       );
+    });
+
+    it('disables undo for its own transfer while that undo is in flight', async () => {
+      host.pendingTransfer.set(pending);
+      host.undoingTransferIds.set(new Set(['TR1']));
+      fixture.detectChanges();
+
+      expect(await harness.isUndoTransferDisabled()).toBe(true);
+    });
+
+    it('leaves undo enabled when a different transfer is undoing', async () => {
+      host.pendingTransfer.set(pending);
+      host.undoingTransferIds.set(new Set(['TR2']));
+      fixture.detectChanges();
+
+      expect(await harness.isUndoTransferDisabled()).toBe(false);
     });
   });
 });
