@@ -47,14 +47,14 @@ These are the current check-in failure messages:
 - `Guest ticket not found`
 - `Ticket is <status>. Cannot check in.`
 - `Guest already checked in at <time>`
-- `This ticket is being transferred. Ask the sender to undo the transfer first.`
+- `This ticket is being transferred. It can be undone on the sender's tickets page until the window closes.`
 - `This ticket is being refunded. It can no longer be checked in.`
 - `Ticket QR Code has been replaced. Ask the attendee to open their latest ticket.`
 - `RESALE IN PROGRESS — This ticket is currently being purchased by another user. The ticket holder has listed this ticket for resale. Do NOT allow entry.`
 
 `Ticket QR Code has been replaced` means the attendee scanned a PDF generated before the ticket's scan token was assigned. The ticket is still valid; ask them to open `/tickets` and scan the on-screen QR.
 
-`This ticket is being transferred` means the holder started a transfer and it is inside its undo window. The ticket still belongs to the sender and the door must refuse it: checking it in would mark it used while it is about to move. Tell the attendee the sender can press **Undo transfer** on `/tickets` before the window closes, then scan again; once the window closes the ticket belongs to the recipient and only their QR scans.
+`This ticket is being transferred` means the holder started a transfer and it is inside its undo window. The ticket still belongs to the sender, and the door must refuse it during the window: checking it in would mark it used while it is about to move. The transfer can be undone on the sender's tickets page (`/tickets`) until the window closes, then scan again; once the window closes the ticket belongs to the recipient and only their QR scans.
 
 `This ticket is being refunded` means an admin refund is committed to Stripe for this ticket and it is about to be invalidated. Do not admit it; the attendee should contact support.
 
