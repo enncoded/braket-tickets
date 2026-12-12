@@ -442,7 +442,7 @@ export async function checkIn(
     if (ticket.pendingTransferId) {
       return failCheckIn({
         message:
-          'This ticket is being transferred. Ask the sender to undo the transfer first.',
+          "This ticket is being transferred. It can be undone on the sender's tickets page until the window closes.",
       });
     }
 
