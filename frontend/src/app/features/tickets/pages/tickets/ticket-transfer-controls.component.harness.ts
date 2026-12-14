@@ -77,84 +77,11 @@ export class TicketTransferControlsHarness extends ComponentHarness {
     return error ? (await error.text()).trim() : null;
   }
 
-  async hasConfirmationPanel(): Promise<boolean> {
-    return (
-      (await this.locatorForOptional(
-        '[data-testid="transfer-confirmation-panel"]',
-      )()) !== null
-    );
-  }
-
-  async getConfirmationText(): Promise<string | null> {
-    const panel = await this.locatorForOptional(
-      '[data-testid="transfer-confirmation-panel"]',
-    )();
-    return panel ? (await panel.text()).trim() : null;
-  }
-
-  async clickConfirm(): Promise<void> {
-    const button = await this.locatorFor(
-      '[data-testid="transfer-confirm-button"]',
-    )();
-    await button.click();
-  }
-
-  async isConfirmDisabled(): Promise<boolean> {
-    const button = await this.locatorFor(
-      '[data-testid="transfer-confirm-button"]',
-    )();
-    return (await button.getAttribute('disabled')) !== null;
-  }
-
-  async clickCancelConfirmation(): Promise<void> {
-    const button = await this.locatorFor(
-      '[data-testid="transfer-cancel-confirmation"]',
-    )();
-    await button.click();
-  }
-
   async clickCancelFlow(): Promise<void> {
     const button = await this.locatorFor(
       '[data-testid="transfer-cancel-flow"]',
     )();
     await button.click();
-  }
-
-  async hasPendingTransferBanner(): Promise<boolean> {
-    return (
-      (await this.locatorForOptional(
-        '[data-testid="pending-transfer-banner"]',
-      )()) !== null
-    );
-  }
-
-  async getPendingTransferBannerText(): Promise<string | null> {
-    const banner = await this.locatorForOptional(
-      '[data-testid="pending-transfer-banner"]',
-    )();
-    return banner ? (await banner.text()).trim() : null;
-  }
-
-  async hasUndoTransferButton(): Promise<boolean> {
-    return (
-      (await this.locatorForOptional(
-        '[data-testid="ticket-undo-transfer"]',
-      )()) !== null
-    );
-  }
-
-  async clickUndoTransfer(): Promise<void> {
-    const button = await this.locatorFor(
-      '[data-testid="ticket-undo-transfer"]',
-    )();
-    await button.click();
-  }
-
-  async isUndoTransferDisabled(): Promise<boolean> {
-    const button = await this.locatorFor(
-      '[data-testid="ticket-undo-transfer"]',
-    )();
-    return (await button.getAttribute('disabled')) !== null;
   }
 
   async isOpenButtonFocused(): Promise<boolean> {
@@ -169,13 +96,6 @@ export class TicketTransferControlsHarness extends ComponentHarness {
       '[data-testid="transfer-email-input"]',
     )();
     return input.isFocused();
-  }
-
-  async isConfirmButtonFocused(): Promise<boolean> {
-    const button = await this.locatorFor(
-      '[data-testid="transfer-confirm-button"]',
-    )();
-    return button.isFocused();
   }
 
   async isValidateButtonFocused(): Promise<boolean> {

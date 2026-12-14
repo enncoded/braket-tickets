@@ -18,13 +18,13 @@ import {CheckInScannerComponentHarness} from '../src/app/features/admin/componen
  * E2E tests for holder-to-holder ticket transfer.
  *
  * The flow exercises the real UI: open the transfer panel, check the recipient,
- * confirm, send, watch the undo banner, undo or let the transfer activate at the
- * door. Backend seeding only sets up the users, the event and the ticket.
+ * confirm in the modal, and the ticket moves immediately. Backend seeding only
+ * sets up the users, the event and the ticket.
  */
 test.describe('Ticket Transfer', () => {
   test.slow();
 
-  test('scenario 1: sender starts a transfer, gets a receipt, and undo restores both controls', async ({
+  test('scenario 1: sender confirms, loses the ticket, and the recipient gets it', async ({
     page,
     convexHelper,
   }) => {
@@ -56,155 +56,41 @@ test.describe('Ticket Transfer', () => {
     await card.clickValidateTransferRecipient();
 
     await expect
-      .poll(() => card.hasTransferConfirmationPanel(), {timeout: 10000})
+      .poll(() => ticketsHarness.hasTransferConfirmationDialog(), {
+        timeout: 10000,
+      })
       .toBe(true);
     await expect
-      .poll(() => card.getTransferConfirmationText(), {timeout: 10000})
+      .poll(() => ticketsHarness.getTransferConfirmationText(), {
+        timeout: 10000,
+      })
       .toContain(fixture.recipientEmail);
     await expect
-      .poll(() => card.getTransferConfirmationText(), {timeout: 10000})
-      .not.toContain(fixture.recipientName);
+      .poll(() => ticketsHarness.getTransferConfirmationText(), {
+        timeout: 10000,
+      })
+      .toContain('You cannot undo this!');
 
-    await card.clickConfirmTransfer();
+    await ticketsHarness.clickConfirmTransferDialog();
 
     await expect
-      .poll(() => card.hasPendingTransferBanner(), {timeout: 15000})
+      .poll(() => ticketsHarness.hasTransferSuccess(), {timeout: 15000})
       .toBe(true);
     await expect
-      .poll(() => card.getPendingTransferBannerText(), {timeout: 10000})
-      .toContain(fixture.recipientEmail);
-    await expect
-      .poll(() => card.getPendingTransferBannerText(), {timeout: 10000})
-      .toContain('Undo available until');
-    await expect
-      .poll(() => card.hasUndoTransferButton(), {timeout: 10000})
-      .toBe(true);
-    // A pending transfer hides both ways of handing the ticket over.
-    await expect
-      .poll(() => card.hasTransferButton(), {timeout: 10000})
-      .toBe(false);
-    await expect
-      .poll(() => card.hasListForResaleButton(), {timeout: 10000})
-      .toBe(false);
-
-    await card.clickUndoTransfer();
-
-    await expect
-      .poll(() => card.hasPendingTransferBanner(), {timeout: 15000})
-      .toBe(false);
-    await expect
-      .poll(() => card.hasTransferButton(), {timeout: 10000})
-      .toBe(true);
-    await expect
-      .poll(() => card.hasListForResaleButton(), {timeout: 10000})
-      .toBe(true);
-
-    // The receipt is addressed to the sender and names the event they sent.
-    const emailHarness = new EmailHarness(page, convexHelper);
-    await emailHarness.navigateToLatestEmail(
-      fixture.senderEmail,
-      new RegExp(
-        `^Ticket transfer started for ${escapeRegex(fixture.eventTitle)}$`,
-      ),
-    );
-  });
-
-  test('scenario 2: check-in is refused while a transfer is pending', async ({
-    page,
-    adminPage,
-    convexHelper,
-  }) => {
-    const fixture = await seedTransferFixture(convexHelper);
-
-    await signInUser(page, fixture.senderEmail, fixture.senderPassword);
-    await page.goto('/tickets');
-    const ticketsHarness = await getHarnessWhenVisible(
-      page,
-      ZardTicketsHarness,
-    );
-    const card = await waitForTicketCard(ticketsHarness, fixture.eventTitle);
-    await startTransferFromCard(card, fixture.recipientEmail);
-
-    await adminPage.goto('/scanner');
-    await expect(
-      adminPage.getByRole('heading', {name: 'Check-In'}),
-    ).toBeVisible();
-    const checkIn = await getHarnessWhenVisible(
-      adminPage,
-      CheckInComponentHarness,
-      15000,
-      'attached',
-    );
-    await checkIn.selectEventByLabel(fixture.eventTitle);
-
-    await expect
-      .poll(() => checkIn.getCheckInButtonLabels(), {timeout: 15000})
-      .toHaveLength(1);
-    await expect
-      .poll(() => checkIn.getListItemText(0), {timeout: 10000})
-      .toContain(fixture.senderName);
-    await checkIn.clickCheckInOnItem(0);
-
-    await expect
-      .poll(
-        async () =>
-          (await checkIn.getManualFeedbackText())?.toLowerCase() ?? null,
-        {timeout: 15000},
-      )
-      .toContain('this ticket is being transferred.');
-    await expect
-      .poll(() => checkIn.getTicketRevertButtonLabels(), {timeout: 10000})
-      .toHaveLength(0);
-  });
-
-  test('scenario 3: activation hands the ticket to the recipient', async ({
-    page,
-    convexHelper,
-  }) => {
-    const fixture = await seedTransferFixture(convexHelper, {
-      resaleEnabled: true,
-    });
-
-    await signInUser(page, fixture.senderEmail, fixture.senderPassword);
-    await page.goto('/tickets');
-    const senderTickets = await getHarnessWhenVisible(page, ZardTicketsHarness);
-    const senderCard = await waitForTicketCard(
-      senderTickets,
-      fixture.eventTitle,
-    );
-    await startTransferFromCard(senderCard, fixture.recipientEmail);
-
-    const transferId = await getPendingTransferId(
-      convexHelper,
-      fixture.ticketId,
-    );
-    const activation = await convexHelper.mutation(
-      api.testing.transfers.forceActivateTransfer,
-      {transferId},
-    );
-    expect(activation.outcome).toBe('completed');
+      .poll(() => ticketsHarness.getTransferSuccessText(), {timeout: 10000})
+      .toContain(`Ticket sent to ${fixture.recipientEmail}`);
 
     // The sender no longer holds it.
-    await page.goto('/tickets');
-    const afterTransferTickets = await getHarnessWhenVisible(
-      page,
-      ZardTicketsHarness,
-    );
     await expect
       .poll(
         async () => {
-          if (await afterTransferTickets.hasLoadingSkeletons())
-            return 'loading';
+          if (await ticketsHarness.hasLoadingSkeletons()) return 'loading';
           if (
-            await afterTransferTickets.getTicketCardByEventTitle(
-              fixture.eventTitle,
-            )
+            await ticketsHarness.getTicketCardByEventTitle(fixture.eventTitle)
           ) {
             return 'card';
           }
-          return (await afterTransferTickets.hasEmptyState())
-            ? 'empty'
-            : 'loading';
+          return (await ticketsHarness.hasEmptyState()) ? 'empty' : 'loading';
         },
         {timeout: 30000},
       )
@@ -222,20 +108,98 @@ test.describe('Ticket Transfer', () => {
       fixture.eventTitle,
     );
     await expect
+      .poll(() => recipientCard.hasQrRendered(), {timeout: 10000})
+      .toBe(true);
+    await expect
       .poll(() => recipientCard.hasTransferButton(), {timeout: 10000})
       .toBe(true);
     await expect
       .poll(() => recipientCard.hasListForResaleButton(), {timeout: 10000})
       .toBe(false);
-
-    const emailHarness = new EmailHarness(page, convexHelper);
-    await emailHarness.navigateToLatestEmail(
-      fixture.recipientEmail,
-      new RegExp(`^Your ticket for ${escapeRegex(fixture.eventTitle)}$`),
-    );
   });
 
-  test('scenario 4: activation rotates the QR token and the door rejects the old one', async ({
+  test('scenario 2: cancel leaves the ticket and the panel untouched', async ({
+    page,
+    convexHelper,
+  }) => {
+    const fixture = await seedTransferFixture(convexHelper, {
+      resaleEnabled: true,
+    });
+
+    await signInUser(page, fixture.senderEmail, fixture.senderPassword);
+    await page.goto('/tickets');
+    const ticketsHarness = await getHarnessWhenVisible(
+      page,
+      ZardTicketsHarness,
+    );
+    const card = await waitForTicketCard(ticketsHarness, fixture.eventTitle);
+
+    await card.clickTransferButton();
+    await expect
+      .poll(() => card.hasTransferPanel(), {timeout: 10000})
+      .toBe(true);
+    await card.enterTransferEmail(fixture.recipientEmail);
+    await card.clickValidateTransferRecipient();
+    await expect
+      .poll(() => ticketsHarness.hasTransferConfirmationDialog(), {
+        timeout: 10000,
+      })
+      .toBe(true);
+
+    await ticketsHarness.clickCancelTransferDialog();
+
+    await expect
+      .poll(() => ticketsHarness.hasTransferConfirmationDialog(), {
+        timeout: 10000,
+      })
+      .toBe(false);
+    await expect
+      .poll(() => ticketsHarness.hasTransferSuccess(), {timeout: 10000})
+      .toBe(false);
+    await expect
+      .poll(() => card.hasTransferPanel(), {timeout: 10000})
+      .toBe(true);
+    await expect
+      .poll(() => card.getTransferEmailText(), {timeout: 10000})
+      .toBe(fixture.recipientEmail);
+
+    await card.clickCancelTransferFlow();
+    await expect
+      .poll(() => card.hasTransferPanel(), {timeout: 10000})
+      .toBe(false);
+    await expect
+      .poll(() => card.hasTransferButton(), {timeout: 10000})
+      .toBe(true);
+    await expect
+      .poll(() => card.hasListForResaleButton(), {timeout: 10000})
+      .toBe(true);
+
+    // The recipient still has nothing.
+    await signInUser(page, fixture.recipientEmail, fixture.recipientPassword);
+    await page.goto('/tickets');
+    const recipientTickets = await getHarnessWhenVisible(
+      page,
+      ZardTicketsHarness,
+    );
+    await expect
+      .poll(
+        async () => {
+          if (await recipientTickets.hasLoadingSkeletons()) return 'loading';
+          if (
+            await recipientTickets.getTicketCardByEventTitle(
+              fixture.eventTitle,
+            )
+          ) {
+            return 'card';
+          }
+          return (await recipientTickets.hasEmptyState()) ? 'empty' : 'loading';
+        },
+        {timeout: 30000},
+      )
+      .toBe('empty');
+  });
+
+  test('scenario 3: confirmation rotates the QR token and the door rejects the old one', async ({
     page,
     adminPage,
     convexHelper,
@@ -249,7 +213,6 @@ test.describe('Ticket Transfer', () => {
       senderTickets,
       fixture.eventTitle,
     );
-    await startTransferFromCard(senderCard, fixture.recipientEmail);
 
     const tokenBefore = await getTicketScanToken(
       convexHelper,
@@ -264,39 +227,10 @@ test.describe('Ticket Transfer', () => {
     );
     expect(payloadBefore).toBe(`TICKET:${tokenBefore}`);
 
-    await adminPage.goto('/scanner');
-    await expect(
-      adminPage.getByRole('heading', {name: 'Check-In'}),
-    ).toBeVisible();
-    const checkIn = await getHarnessWhenVisible(
-      adminPage,
-      CheckInComponentHarness,
-      15000,
-      'attached',
-    );
-    await checkIn.selectEventByLabel(fixture.eventTitle);
-    const scanner = await getHarnessWhenVisible(
-      adminPage,
-      CheckInScannerComponentHarness,
-      15000,
-      'attached',
-    );
-
-    // The old QR still belongs to a ticket that is mid-transfer.
-    await feedScanner(adminPage, payloadBefore);
+    await confirmTransfer(senderTickets, senderCard, fixture.recipientEmail);
     await expect
-      .poll(() => scanner.getResultMessage(), {timeout: 15000})
-      .toContain('This ticket is being transferred.');
-
-    const transferId = await getPendingTransferId(
-      convexHelper,
-      fixture.ticketId,
-    );
-    const activation = await convexHelper.mutation(
-      api.testing.transfers.forceActivateTransfer,
-      {transferId},
-    );
-    expect(activation.outcome).toBe('completed');
+      .poll(() => senderTickets.hasTransferSuccess(), {timeout: 15000})
+      .toBe(true);
 
     // The recipient's card renders the rotated token.
     await signInUser(page, fixture.recipientEmail, fixture.recipientPassword);
@@ -321,6 +255,24 @@ test.describe('Ticket Transfer', () => {
     expect(tokenAfter).not.toBe(tokenBefore);
     expect(payloadAfter).not.toBe(payloadBefore);
 
+    await adminPage.goto('/scanner');
+    await expect(
+      adminPage.getByRole('heading', {name: 'Check-In'}),
+    ).toBeVisible();
+    const checkIn = await getHarnessWhenVisible(
+      adminPage,
+      CheckInComponentHarness,
+      15000,
+      'attached',
+    );
+    await checkIn.selectEventByLabel(fixture.eventTitle);
+    const scanner = await getHarnessWhenVisible(
+      adminPage,
+      CheckInScannerComponentHarness,
+      15000,
+      'attached',
+    );
+
     // The old token is dead at the door; the new one checks the ticket in.
     await feedScanner(adminPage, payloadBefore);
     await expect
@@ -333,7 +285,95 @@ test.describe('Ticket Transfer', () => {
       .toContain('Successfully checked in');
   });
 
-  test('scenario 5: payload dump writes scan tokens and PDF bytes', async ({
+  test('scenario 4: the recipient can transfer onward but has no resale', async ({
+    page,
+    convexHelper,
+  }) => {
+    const fixture = await seedTransferFixture(convexHelper, {
+      resaleEnabled: true,
+    });
+    const onwardEmail = `transfer-onward-${Date.now()}@test.com`;
+    const onwardPassword = 'OnwardPass123!';
+    const onwardName = `Transfer Onward ${Date.now()}`;
+    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+      email: onwardEmail,
+      password: onwardPassword,
+      name: onwardName,
+    });
+
+    await signInUser(page, fixture.senderEmail, fixture.senderPassword);
+    await page.goto('/tickets');
+    const senderTickets = await getHarnessWhenVisible(page, ZardTicketsHarness);
+    const senderCard = await waitForTicketCard(
+      senderTickets,
+      fixture.eventTitle,
+    );
+    await confirmTransfer(senderTickets, senderCard, fixture.recipientEmail);
+
+    // The first recipient holds it, can hand it on, and cannot resell it.
+    await signInUser(page, fixture.recipientEmail, fixture.recipientPassword);
+    await page.goto('/tickets');
+    const firstRecipientTickets = await getHarnessWhenVisible(
+      page,
+      ZardTicketsHarness,
+    );
+    const firstRecipientCard = await waitForTicketCard(
+      firstRecipientTickets,
+      fixture.eventTitle,
+    );
+    await expect
+      .poll(() => firstRecipientCard.hasTransferButton(), {timeout: 10000})
+      .toBe(true);
+    await expect
+      .poll(() => firstRecipientCard.hasListForResaleButton(), {
+        timeout: 10000,
+      })
+      .toBe(false);
+
+    await confirmTransfer(
+      firstRecipientTickets,
+      firstRecipientCard,
+      onwardEmail,
+    );
+    await expect
+      .poll(
+        async () => {
+          if (await firstRecipientTickets.hasLoadingSkeletons())
+            return 'loading';
+          if (
+            await firstRecipientTickets.getTicketCardByEventTitle(
+              fixture.eventTitle,
+            )
+          ) {
+            return 'card';
+          }
+          return (await firstRecipientTickets.hasEmptyState())
+            ? 'empty'
+            : 'loading';
+        },
+        {timeout: 30000},
+      )
+      .toBe('empty');
+
+    await signInUser(page, onwardEmail, onwardPassword);
+    await page.goto('/tickets');
+    const onwardTickets = await getHarnessWhenVisible(
+      page,
+      ZardTicketsHarness,
+    );
+    const onwardCard = await waitForTicketCard(
+      onwardTickets,
+      fixture.eventTitle,
+    );
+    await expect
+      .poll(() => onwardCard.hasTransferButton(), {timeout: 10000})
+      .toBe(true);
+    await expect
+      .poll(() => onwardCard.hasListForResaleButton(), {timeout: 10000})
+      .toBe(false);
+  });
+
+  test('scenario 5: sender completion email and recipient ticket email', async ({
     page,
     convexHelper,
   }) => {
@@ -346,52 +386,36 @@ test.describe('Ticket Transfer', () => {
       ZardTicketsHarness,
     );
     const card = await waitForTicketCard(ticketsHarness, fixture.eventTitle);
-    await startTransferFromCard(card, fixture.recipientEmail);
+    await confirmTransfer(ticketsHarness, card, fixture.recipientEmail);
+    await expect
+      .poll(() => ticketsHarness.hasTransferSuccess(), {timeout: 15000})
+      .toBe(true);
 
-    const transferId = await getPendingTransferId(
-      convexHelper,
-      fixture.ticketId,
+    const emailHarness = new EmailHarness(page, convexHelper);
+    await emailHarness.navigateToLatestEmail(
+      fixture.senderEmail,
+      new RegExp(
+        `^Ticket transferred for ${escapeRegex(fixture.eventTitle)}$`,
+      ),
     );
-    const activation = await convexHelper.mutation(
-      api.testing.transfers.forceActivateTransfer,
-      {transferId},
+    await emailHarness.expectText('Transfer complete');
+    await emailHarness.expectText(fixture.recipientEmail);
+    await emailHarness.expectTextAbsent('Undo');
+    await emailHarness.expectTextAbsent('$');
+
+    await emailHarness.navigateToLatestEmail(
+      fixture.recipientEmail,
+      new RegExp(`^Your ticket for ${escapeRegex(fixture.eventTitle)}$`),
     );
-    expect(activation.outcome).toBe('completed');
-
-    // Same builder the transfer email uses, rendered against the rotated token.
-    const token = await getTicketScanToken(convexHelper, fixture.ticketId);
-    const pdfDataUrl = (await convexHelper.action(
-      api.testing.tickets_node.getTicketPdfBase64,
-      {ticketId: fixture.ticketId},
-    )) as string;
-    expect(pdfDataUrl.startsWith('data:application/pdf;base64,')).toBe(true);
-    const pdfBase64 = pdfDataUrl.split(',')[1];
-    if (!pdfBase64) throw new Error('PDF data URL carried no base64 payload');
-
-    const payloadDir = '/tmp/braket-payloads';
-    fs.mkdirSync(payloadDir, {recursive: true});
-    const ticket = fixture.ticketId as string;
-    const payload = `TICKET:${token}`;
-
-    fs.writeFileSync(
-      path.join(payloadDir, `token-${ticket}.txt`),
-      `${token}\n${payload}\n`,
+    await emailHarness.expectText(
+      `You have received a ticket to ${fixture.eventTitle}`,
     );
-    fs.writeFileSync(
-      path.join(payloadDir, `pdf-${ticket}.b64.txt`),
-      `${pdfDataUrl}\n`,
+    await emailHarness.expectTextAbsent(fixture.senderName);
+    await emailHarness.expectTextAbsent('$');
+    await emailHarness.expectQRCode();
+    await emailHarness.expectAttachment(
+      ticketPdfFilename(fixture.eventTitle, fixture.ticketId),
     );
-    const pdfBytes = Buffer.from(pdfBase64, 'base64');
-    fs.writeFileSync(path.join(payloadDir, `pdf-${ticket}.pdf`), pdfBytes);
-
-    // Guard the dump itself: a real opaque scan token, and a complete PDF whose
-    // trailer survived the base64 round trip.
-    expect(token).toMatch(/^tkt_[0-9a-f]{48}$/);
-    expect(payload).toBe(`TICKET:${token}`);
-    expect(pdfBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
-    expect(pdfBytes.subarray(-1024).toString('latin1')).toContain('%%EOF');
-
-    console.log(`Braket payload dump written to ${payloadDir}`);
   });
 });
 
@@ -491,7 +515,8 @@ type TicketCard = NonNullable<
   Awaited<ReturnType<ZardTicketsHarness['getTicketCardByEventTitle']>>
 >;
 
-async function startTransferFromCard(
+async function confirmTransfer(
+  ticketsHarness: ZardTicketsHarness,
   card: TicketCard,
   recipientEmail: string,
 ): Promise<void> {
@@ -503,24 +528,14 @@ async function startTransferFromCard(
   await card.enterTransferEmail(recipientEmail);
   await card.clickValidateTransferRecipient();
   await expect
-    .poll(() => card.hasTransferConfirmationPanel(), {timeout: 10000})
+    .poll(() => ticketsHarness.hasTransferConfirmationDialog(), {
+      timeout: 10000,
+    })
     .toBe(true);
-  await card.clickConfirmTransfer();
+  await ticketsHarness.clickConfirmTransferDialog();
   await expect
-    .poll(() => card.hasPendingTransferBanner(), {timeout: 15000})
+    .poll(() => ticketsHarness.hasTransferSuccess(), {timeout: 15000})
     .toBe(true);
-}
-
-async function getPendingTransferId(
-  convexHelper: ConvexHelper,
-  ticketId: Id<'tickets'>,
-): Promise<Id<'ticket_transfers'>> {
-  const transferId = (await convexHelper.query(
-    api.testing.transfers.getPendingTransferIdForTicket,
-    {ticketId},
-  )) as Id<'ticket_transfers'> | null;
-  if (!transferId) throw new Error('No pending transfer found for the ticket');
-  return transferId;
 }
 
 async function getTicketScanToken(
@@ -552,6 +567,10 @@ async function feedScanner(page: Page, payload: string): Promise<void> {
     };
     component.handleQRCodeDetected(data);
   }, payload);
+}
+
+function ticketPdfFilename(eventTitle: string, ticketId: string): string {
+  return `ticket-${eventTitle.replace(/\s+/g, '-').toLowerCase()}-${ticketId.substring(0, 8)}.pdf`;
 }
 
 const QR_SCANNER_DIR = path.join(__dirname, '../node_modules/qr-scanner');

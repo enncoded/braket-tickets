@@ -1,4 +1,4 @@
-import {ComponentHarness} from '@angular/cdk/testing';
+import {ComponentHarness, TestKey} from '@angular/cdk/testing';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {TicketTransferControlsHarness} from './ticket-transfer-controls.component.harness';
 
@@ -206,6 +206,11 @@ class TicketCardHarness extends ComponentHarness {
     await controls.enterEmail(email);
   }
 
+  async getTransferEmailText(): Promise<string | null> {
+    const controls = await this.getTransferControls();
+    return controls ? controls.getEmailInputValue() : null;
+  }
+
   async clickValidateTransferRecipient(): Promise<void> {
     const controls = await this.getTransferControls();
     if (!controls) throw new Error('Transfer controls not found');
@@ -217,53 +222,10 @@ class TicketCardHarness extends ComponentHarness {
     return controls ? controls.getErrorText() : null;
   }
 
-  async hasTransferConfirmationPanel(): Promise<boolean> {
-    const controls = await this.getTransferControls();
-    return controls ? controls.hasConfirmationPanel() : false;
-  }
-
-  async getTransferConfirmationText(): Promise<string | null> {
-    const controls = await this.getTransferControls();
-    return controls ? controls.getConfirmationText() : null;
-  }
-
-  async clickConfirmTransfer(): Promise<void> {
-    const controls = await this.getTransferControls();
-    if (!controls) throw new Error('Transfer controls not found');
-    await controls.clickConfirm();
-  }
-
   async clickCancelTransferFlow(): Promise<void> {
     const controls = await this.getTransferControls();
     if (!controls) throw new Error('Transfer controls not found');
     await controls.clickCancelFlow();
-  }
-
-  async hasPendingTransferBanner(): Promise<boolean> {
-    const controls = await this.getTransferControls();
-    return controls ? controls.hasPendingTransferBanner() : false;
-  }
-
-  async getPendingTransferBannerText(): Promise<string | null> {
-    const controls = await this.getTransferControls();
-    return controls ? controls.getPendingTransferBannerText() : null;
-  }
-
-  async hasUndoTransferButton(): Promise<boolean> {
-    const controls = await this.getTransferControls();
-    return controls ? controls.hasUndoTransferButton() : false;
-  }
-
-  async clickUndoTransfer(): Promise<void> {
-    const controls = await this.getTransferControls();
-    if (!controls) throw new Error('Transfer controls not found');
-    await controls.clickUndoTransfer();
-  }
-
-  async clickCancelTransferConfirmation(): Promise<void> {
-    const controls = await this.getTransferControls();
-    if (!controls) throw new Error('Transfer controls not found');
-    await controls.clickCancelConfirmation();
   }
 
   async isTransferTriggerFocused(): Promise<boolean> {
@@ -274,11 +236,6 @@ class TicketCardHarness extends ComponentHarness {
   async isTransferEmailInputFocused(): Promise<boolean> {
     const controls = await this.getTransferControls();
     return controls ? controls.isEmailInputFocused() : false;
-  }
-
-  async isTransferConfirmButtonFocused(): Promise<boolean> {
-    const controls = await this.getTransferControls();
-    return controls ? controls.isConfirmButtonFocused() : false;
   }
 
   async isTransferValidateButtonFocused(): Promise<boolean> {
@@ -353,5 +310,105 @@ export class ZardTicketsHarness extends ComponentHarness {
       }
     }
     return null;
+  }
+
+  private _transferDialog = this.locatorForOptional(
+    '[data-testid="transfer-confirmation-dialog"]',
+  );
+  private _transferSuccess = this.locatorForOptional(
+    '[data-testid="transfer-success"]',
+  );
+
+  async hasTransferConfirmationDialog(): Promise<boolean> {
+    return (await this._transferDialog()) !== null;
+  }
+
+  async getTransferConfirmationText(): Promise<string | null> {
+    const dialog = await this._transferDialog();
+    return dialog ? (await dialog.text()).trim() : null;
+  }
+
+  async isTransferDialogLabelled(): Promise<boolean> {
+    const dialog = await this._transferDialog();
+    if (!dialog) return false;
+    const role = await dialog.getAttribute('role');
+    const labelledBy = await dialog.getAttribute('aria-labelledby');
+    const describedBy = await dialog.getAttribute('aria-describedby');
+    return (
+      role === 'dialog' &&
+      labelledBy !== null &&
+      describedBy !== null &&
+      (await this.locatorForOptional(`#${labelledBy}`)()) !== null
+    );
+  }
+
+  async isTransferDialogModal(): Promise<boolean> {
+    const dialog = await this._transferDialog();
+    return dialog ? (await dialog.getAttribute('aria-modal')) === 'true' : false;
+  }
+
+  async hasTransferDialogFocusTrap(): Promise<boolean> {
+    const dialog = await this._transferDialog();
+    return (
+      dialog !== null &&
+      (await dialog.getAttribute('cdktrapfocus')) !== null
+    );
+  }
+
+  async clickConfirmTransferDialog(): Promise<void> {
+    const button = await this.locatorFor(
+      '[data-testid="transfer-dialog-confirm"]',
+    )();
+    await button.click();
+  }
+
+  async clickCancelTransferDialog(): Promise<void> {
+    const button = await this.locatorFor(
+      '[data-testid="transfer-dialog-cancel"]',
+    )();
+    await button.click();
+  }
+
+  async isTransferDialogConfirmDisabled(): Promise<boolean> {
+    const button = await this.locatorFor(
+      '[data-testid="transfer-dialog-confirm"]',
+    )();
+    return (await button.getAttribute('disabled')) !== null;
+  }
+
+  async isTransferDialogCancelFocused(): Promise<boolean> {
+    const button = await this.locatorForOptional(
+      '[data-testid="transfer-dialog-cancel"]',
+    )();
+    return (await button?.isFocused()) ?? false;
+  }
+
+  async isTransferDialogConfirmFocused(): Promise<boolean> {
+    const button = await this.locatorForOptional(
+      '[data-testid="transfer-dialog-confirm"]',
+    )();
+    return (await button?.isFocused()) ?? false;
+  }
+
+  async pressEscapeOnTransferDialog(): Promise<void> {
+    const dialog = await this._transferDialog();
+    if (!dialog) throw new Error('Transfer confirmation dialog is not open');
+    await dialog.sendKeys(TestKey.ESCAPE);
+  }
+
+  async hasTransferSuccess(): Promise<boolean> {
+    return (await this._transferSuccess()) !== null;
+  }
+
+  async getTransferSuccessText(): Promise<string | null> {
+    const success = await this._transferSuccess();
+    return success ? (await success.text()).trim() : null;
+  }
+
+  async clickDismissTransferSuccess(): Promise<void> {
+    const button = await this.locatorFor(
+      '[aria-label="Dismiss transfer confirmation"]',
+    )();
+    await button.click();
   }
 }

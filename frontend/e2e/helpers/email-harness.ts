@@ -10,10 +10,17 @@ interface SentEmail {
   to: string;
   subject: string;
   html: string; // Contains captured email HTML in test mode
+  attachments?: {
+    filename: string;
+    contentType: string;
+    cid?: string;
+    size: number;
+  }[];
 }
 
 export class EmailHarness {
   private lastEmailHtml: string | null = null;
+  private lastEmail: SentEmail | null = null;
 
   constructor(
     private page: Page,
@@ -50,7 +57,7 @@ export class EmailHarness {
         }
 
         console.log(`Found email with subject: "${matchedEmail.subject}"`);
-        return matchedEmail.html;
+        return matchedEmail;
       },
     });
 
@@ -60,16 +67,17 @@ export class EmailHarness {
       );
     }
 
-    this.lastEmailHtml = previewUrl;
+    this.lastEmail = previewUrl;
+    this.lastEmailHtml = previewUrl.html;
 
-    if (previewUrl.startsWith('http')) {
-      console.log(`Navigating to Ethereal Preview: ${previewUrl}`);
-      await this.page.goto(previewUrl);
+    if (previewUrl.html.startsWith('http')) {
+      console.log(`Navigating to Ethereal Preview: ${previewUrl.html}`);
+      await this.page.goto(previewUrl.html);
       await this.page.waitForLoadState('domcontentloaded');
       return;
     }
 
-    await this.page.setContent(previewUrl, {waitUntil: 'domcontentloaded'});
+    await this.page.setContent(previewUrl.html, {waitUntil: 'domcontentloaded'});
   }
 
   /**
@@ -90,16 +98,22 @@ export class EmailHarness {
   }
 
   /**
-   * Verifies that an attachment with the given filename exists in the Ethereal preview.
+   * Verifies that specific text is not present in the preview.
+   */
+  async expectTextAbsent(text: string | RegExp) {
+    await expect(this.page.locator('body')).not.toContainText(text, {
+      timeout: 5000,
+    });
+  }
+
+  /**
+   * Verifies that an attachment with the given filename was captured with the email.
    */
   async expectAttachment(filename: string) {
-    // Ethereal (Nodemailer) renders attachments in a specific section
-    // Usually in a list with a download link
-    // Third-party Ethereal DOM — .attachments CSS class is outside our control
-    const attachmentLocator = this.page
-      .locator('.attachments')
-      .getByText(filename);
-    await expect(attachmentLocator).toBeVisible();
+    const filenames = (this.lastEmail?.attachments ?? []).map(
+      (attachment) => attachment.filename,
+    );
+    expect(filenames).toContain(filename);
   }
 
   /**

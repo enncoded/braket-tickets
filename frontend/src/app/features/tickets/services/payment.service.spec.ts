@@ -757,16 +757,16 @@ describe('PaymentService', () => {
   });
 
   describe('ticket transfers', () => {
-    it('starts a transfer through the transfers mutation', async () => {
+    it('confirms a transfer through the transfers mutation', async () => {
       convexClientMock.mutation.mockResolvedValue('transfer_1');
 
-      const result = await service.initiateTransfer(
+      const result = await service.confirmTransfer(
         'ticket_1' as Id<'tickets'>,
         'friend@example.com',
       );
 
       expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.tickets.transfers.initiateTransfer,
+        api.tickets.transfers.confirmTransfer,
         {ticketId: 'ticket_1', recipientEmail: 'friend@example.com'},
       );
       expect(result).toBe('transfer_1');
@@ -781,22 +781,11 @@ describe('PaymentService', () => {
       );
 
       await expect(
-        service.initiateTransfer(
+        service.confirmTransfer(
           'ticket_1' as Id<'tickets'>,
           'friend@example.com',
         ),
       ).rejects.toThrow('recipient needs a Braket account');
-    });
-
-    it('undoes a transfer through the transfers mutation', async () => {
-      convexClientMock.mutation.mockResolvedValue(null);
-
-      await service.undoTransfer('transfer_1' as Id<'ticket_transfers'>);
-
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.tickets.transfers.undoTransfer,
-        {transferId: 'transfer_1'},
-      );
     });
   });
 

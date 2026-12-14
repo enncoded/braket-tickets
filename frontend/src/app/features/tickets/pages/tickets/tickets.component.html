@@ -23,6 +23,41 @@
       </h1>
     </div>
 
+    @if (transfer.success(); as sent) {
+      <div
+        id="ticket-transfer-success"
+        data-testid="transfer-success"
+        role="status"
+        aria-live="polite"
+        tabindex="-1"
+        class="animate-in fade-in slide-in-from-bottom-2 mb-6 flex items-start gap-3 rounded border border-success/30 bg-success/10 p-4 text-left duration-200"
+      >
+        <z-icon zType="circle-check" class="mt-0.5 h-5 w-5 shrink-0 text-success" />
+        <div class="min-w-0 flex-1">
+          <p class="font-mono text-xs tracking-widest text-success uppercase">
+            Ticket sent
+          </p>
+          <p class="mt-1 text-sm leading-relaxed text-muted-foreground">
+            Ticket sent to
+            <span class="font-medium break-all text-foreground">{{
+              sent.recipientEmail
+            }}</span
+            >. It's no longer in your account.
+          </p>
+        </div>
+        <button
+          type="button"
+          z-button
+          zType="ghost"
+          class="min-h-11 shrink-0 font-mono text-2xs tracking-widest text-muted-foreground uppercase hover:text-foreground"
+          aria-label="Dismiss transfer confirmation"
+          (click)="dismissTransferSuccess()"
+        >
+          Dismiss
+        </button>
+      </div>
+    }
+
     @if (hasLoadError()) {
       <div
         class="animate-in fade-in zoom-in mx-auto flex w-full max-w-xl flex-col items-center justify-center py-16 text-center duration-500"
@@ -206,7 +241,7 @@
               }
 
               @if (
-                (canTransferTicket(ticket) || getPendingTransfer(ticket._id)) &&
+                canTransferTicket(ticket) &&
                 resaleConfirmationTicketId() !== ticket._id
               ) {
                 <app-ticket-transfer-controls
@@ -218,23 +253,14 @@
                       ? transfer.error()
                       : null
                   "
-                  [confirmation]="transfer.confirmation()"
                   [isTransferring]="
                     transfer.isTransferringTicket() === ticket._id
                   "
                   [isBusy]="isTransferBusy()"
-                  [pendingTransfer]="getPendingTransfer(ticket._id) ?? null"
-                  [now]="transfer.now()"
-                  [undoingTransferIds]="transfer.undoingTransferIds()"
                   (openRequested)="openTransferFlow(ticket._id)"
                   (closeRequested)="closeTransferFlow(ticket._id)"
                   (emailChange)="transfer.updateEmail(ticket._id, $event)"
                   (validateRequested)="validateTransferRecipient(ticket._id)"
-                  (confirmRequested)="confirmTransferTicket(ticket._id)"
-                  (clearConfirmationRequested)="
-                    clearTransferConfirmation(ticket._id)
-                  "
-                  (undoRequested)="transfer.undo($event)"
                 />
               }
 
@@ -347,8 +373,7 @@
                 } @else if (
                   ticket.status === 'valid' &&
                   !!ticket.orderId &&
-                  transfer.flowTicketId() !== ticket._id &&
-                  !getPendingTransfer(ticket._id)
+                  transfer.flowTicketId() !== ticket._id
                 ) {
                   <!-- State B: Eligible to list for resale -->
                   @if (resaleConfirmationTicketId() === ticket._id) {
@@ -519,4 +544,91 @@
     }
     <!-- end @else (no error) -->
   </div>
+
+  @if (transfer.confirmation(); as confirmation) {
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div
+        class="absolute inset-0 bg-background/85 backdrop-blur-sm"
+        aria-hidden="true"
+      ></div>
+      <div
+        class="animate-in fade-in zoom-in relative w-full max-w-md rounded-lg border border-border bg-card p-6 text-left shadow-2xl duration-200"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ticket-transfer-dialog-title"
+        aria-describedby="ticket-transfer-dialog-body"
+        data-testid="transfer-confirmation-dialog"
+        tabindex="-1"
+        cdkTrapFocus
+        [cdkTrapFocusAutoCapture]="true"
+        (keydown.escape)="cancelTransferConfirmation(confirmation.ticketId)"
+      >
+        <div class="flex items-start gap-3">
+          <z-icon
+            zType="triangle-alert"
+            class="mt-0.5 h-5 w-5 shrink-0 text-warning"
+          />
+          <div class="min-w-0">
+            <h2
+              id="ticket-transfer-dialog-title"
+              class="font-display text-lg font-bold tracking-tight uppercase"
+            >
+              Confirm transfer
+            </h2>
+            <p
+              id="ticket-transfer-dialog-body"
+              data-testid="transfer-confirmation-copy"
+              class="mt-2 text-sm leading-relaxed text-muted-foreground"
+            >
+              Are you sure you want to transfer your ticket to
+              <span class="font-semibold break-all text-foreground">{{
+                confirmation.recipientEmail
+              }}</span
+              >?
+              <strong class="font-bold text-destructive-text"
+                >{{ transferIrreversibleCopy }}</strong
+              >
+            </p>
+          </div>
+        </div>
+        <div class="mt-6 grid gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            z-button
+            zType="outline"
+            id="ticket-transfer-dialog-cancel"
+            class="min-h-11 border-border/60 font-mono text-xs tracking-widest text-muted-foreground uppercase hover:text-foreground"
+            data-testid="transfer-dialog-cancel"
+            [zDisabled]="
+              transfer.isTransferringTicket() === confirmation.ticketId
+            "
+            (click)="cancelTransferConfirmation(confirmation.ticketId)"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            z-button
+            zType="destructive"
+            class="min-h-11 font-mono text-xs tracking-widest uppercase"
+            data-testid="transfer-dialog-confirm"
+            [zDisabled]="
+              transfer.isTransferringTicket() === confirmation.ticketId
+            "
+            [attr.aria-busy]="
+              transfer.isTransferringTicket() === confirmation.ticketId
+            "
+            (click)="confirmTransferTicket(confirmation.ticketId)"
+          >
+            @if (transfer.isTransferringTicket() === confirmation.ticketId) {
+              <z-icon zType="loader-circle" class="mr-2 animate-spin" />
+              Sending...
+            } @else {
+              Transfer ticket
+            }
+          </button>
+        </div>
+      </div>
+    </div>
+  }
 </app-content-layout>

@@ -87,17 +87,17 @@ Open checkout orders are released by the event cancellation path; they should no
 
 **Force Refund All** fails closed when the order's ticket set is incomplete. The message reads `Cannot perform action: order has 0 of 1 tickets held by its owner, so its ticket set is incomplete`, and the same numbers appear in the `payments` log line.
 
-The usual cause is a transfer. Activation clears the ticket's `orderId`, so the ticket is no longer part of the order's ticket set and is held by the recipient, not the order's owner. Refunding the whole order would pay the buyer back for a seat that another account now holds, with no ticket left in the order to invalidate. The guard is deliberate; do not work around it in the database.
+The usual cause is a transfer. A transfer clears the ticket's `orderId`, so the ticket is no longer part of the order's ticket set and is held by the recipient, not the order's owner. Refunding the whole order would pay the transferrer back for a seat that another account now holds, with no ticket left in the order to invalidate. The guard is deliberate; do not work around it in the database.
 
 To finish the refund:
 
 1. Find the transfer. Query `ticket_transfers` for `senderId` equal to the order's `userId`, and read `status`, `ticketId`, and `recipientId`.
-2. If the transfer is `pending`, have the sender undo it before the window closes. Once the window closes the transfer completes and cannot be reversed. The ticket returns to the order and the order refunds normally.
-3. If the transfer is `completed`, the ticket belongs to the recipient. Refund the order with **Refund** for the tickets still held by the original buyer. **Refund Ticket** refuses a transferred ticket. Record in the support case why the full amount could not be recovered from this order.
+2. A transfer is immediate and cannot be undone. The ticket belongs to the recipient as soon as the sender confirms, so there is no pending row to reverse.
+3. Refund the order with **Refund** for the tickets still held by the original buyer. **Refund Ticket** refuses a transferred ticket. Record in the support case why the full amount could not be recovered from this order.
    - If the remaining owner-held ticket is `used` (checked in), **Refund** refuses with `refund unavailable: this order has a checked-in ticket. Refunds here only cover unused tickets, and a transferred ticket belongs to its holder`, and **Force Refund All** refuses with `... its remaining ticket is checked in; refund is unavailable for this order`. The order then has no refund path in the admin UI: a used ticket is only ever refunded as part of a complete order's force refund, and this order's set is no longer complete. Do not force it through the database or Stripe. Escalate the case as a manual refund decision (support owner plus organizer), and record the reason. A transferred ticket belongs to its holder and is not refundable against this order.
 4. Tell the buyer what was refunded and what was not. The 30-day clock keeps running while the case is open.
 
-The guard also applies while a refund is in flight. Refund actions mark the requested tickets before calling Stripe, storing the attempt's Stripe idempotency key as `refundClaimKey`; a transfer that activates during that window skips the marked ticket, so the refund and the transfer cannot both take the same seat. If activation lands first, the refund action refuses with a ticket-set error instead of paying for a seat that has moved. A second refund attempt with a different idempotency key fails closed while the first claim is held.
+The guard also applies while a refund is in flight. Refund actions mark the requested tickets before calling Stripe, storing the attempt's Stripe idempotency key as `refundClaimKey`; a transfer that is attempted while the claim is held refuses, so the refund and the transfer cannot both take the same seat. If the transfer lands first, the refund action refuses with a ticket-set error instead of paying for a seat that has moved. A second refund attempt with a different idempotency key fails closed while the first claim is held.
 
 Resale is guarded in both directions. A ticket with an active (`listed` or `pending`) resale listing is refused for an admin refund claim: the listing has already promised the seat, so cancel the listing first or let it complete. A ticket that carries `refundInProgressAt` or `refundClaimKey` cannot be listed for resale, and resale settlement refuses to finalize a listing whose seller ticket is claimed. Release the claim (see below) or let the refund apply, then retry.
 
@@ -110,7 +110,7 @@ Do not clear the marker blindly. To resolve it:
 1. Take the `stripeIdempotencyKey` and `orderId` from the log line.
 2. In the Stripe Dashboard, search that PaymentIntent's refunds for the key. If a refund with that key exists, the money moved: do not clear the marker by hand. Re-run the refund action or `applyExternalRefund` so the ticket turns `refunded`; the action is idempotent on the same key.
 3. If no refund exists, the attempt never committed. Open the ticket row in the Convex Dashboard (`tickets._id` from the log) and delete both `refundInProgressAt` and `refundClaimKey`. That is the exact manual clear; there is deliberately no cron that guesses on your behalf.
-4. Confirm the ticket is `valid` and the order's refunded amount in `order_financial_events` is unchanged. The next activation tick or safety-net cron can then move or reverse the ticket normally.
+4. Confirm the ticket is `valid` and the order's refunded amount in `order_financial_events` is unchanged. A later transfer attempt can then proceed normally.
 5. Record the manual clear, the key and the Stripe check in the support case.
 
 `refundInProgressAt` also blocks check-in while it is set, so clear it promptly once you have confirmed the attempt did not commit.

@@ -8,6 +8,7 @@ import {
   Injector,
   runInInjectionContext,
 } from '@angular/core';
+import {A11yModule} from '@angular/cdk/a11y';
 import {UpperCasePipe} from '@angular/common';
 import {AuthService} from '@/core/services/auth.service';
 import {PaymentService} from '@/features/tickets/services/payment.service';
@@ -29,14 +30,13 @@ import type {Id} from '@convex/_generated/dataModel';
 import type {FunctionArgs} from 'convex/server';
 import {injectQuery, injectQueries, skipToken} from 'convex-angular';
 import {ticketQrPayload} from '@shared/domain/ticket-qr';
+import {TICKET_TRANSFER_IRREVERSIBLE_COPY} from '@shared/domain/ticket-transfer';
 
 import {
-  type PendingTicketTransfer,
   type Ticket,
 } from '../../models/ticket.model';
 import {
   TicketTransferControlsComponent,
-  transferConfirmButtonId,
   transferEmailInputId,
   transferTriggerId,
   transferValidateButtonId,
@@ -73,6 +73,7 @@ interface TicketResaleInfo {
     EmptyStateComponent,
     ContentLayoutComponent,
     TicketTransferControlsComponent,
+    A11yModule,
   ],
   templateUrl: './tickets.component.html',
 })
@@ -100,6 +101,9 @@ export class TicketsComponent {
   readonly copiedId = signal<string | null>(null);
   readonly isDownloadingPdf = signal<string | null>(null);
 
+  /** Shared with the dialog copy so the warning cannot drift. */
+  readonly transferIrreversibleCopy = TICKET_TRANSFER_IRREVERSIBLE_COPY;
+
   readonly transfer = new TicketTransferState();
 
   // Resale state
@@ -112,14 +116,6 @@ export class TicketsComponent {
   private readonly hiddenResaleListingIds = signal<ReadonlySet<string>>(
     new Set(),
   );
-
-  private readonly pendingTransferMap = computed(() => {
-    const map = new Map<string, PendingTicketTransfer>();
-    for (const pending of this.paymentService.pendingTransfersResource.value()) {
-      map.set(pending.ticketId, pending);
-    }
-    return map;
-  });
 
   /** Unique event IDs from the user's tickets (for batch queries) */
   private readonly uniqueEventIds = computed(() => {
@@ -218,17 +214,8 @@ export class TicketsComponent {
     return this.resaleMap().get(ticketId);
   }
 
-  /** The sender's pending transfer for a ticket, if one exists. */
-  getPendingTransfer(ticketId: string): PendingTicketTransfer | undefined {
-    return this.pendingTransferMap().get(ticketId);
-  }
-
   canTransferTicket(ticket: Ticket): boolean {
-    return (
-      ticket.status === 'valid' &&
-      !this.getResaleInfo(ticket._id) &&
-      !this.getPendingTransfer(ticket._id)
-    );
+    return ticket.status === 'valid' && !this.getResaleInfo(ticket._id);
   }
 
   isTransferBusy(): boolean {
@@ -252,19 +239,34 @@ export class TicketsComponent {
   }
 
   validateTransferRecipient(ticketId: Id<'tickets'>): void {
-    this.transfer.validateRecipient(ticketId);
-    this.focusTransferConfirmButton(ticketId);
+    // The dialog's trap captures focus, but the safe default is the Cancel
+    // button for a destructive, irreversible action, so land it there
+    // explicitly. Escape and backdrop click also cancel.
+    if (this.transfer.validateRecipient(ticketId)) {
+      this.focusAfterRender(
+        'ticket-transfer-dialog-cancel',
+        () => this.transfer.confirmation()?.ticketId === ticketId,
+      );
+    }
   }
 
-  clearTransferConfirmation(ticketId: string): void {
+  cancelTransferConfirmation(ticketId: string): void {
     this.transfer.clearConfirmation();
     this.focusTransferValidateButton(ticketId);
   }
 
+  dismissTransferSuccess(): void {
+    this.transfer.dismissSuccess();
+  }
+
   confirmTransferTicket(ticketId: Id<'tickets'>): void {
-    void this.transfer.start(ticketId).then(() => {
-      if (this.transfer.flowTicketId() !== ticketId) {
-        this.focusTransferTrigger(ticketId);
+    void this.transfer.start(ticketId).then((moved) => {
+      if (moved) {
+        this.focusTransferSuccess();
+      } else if (this.transfer.errorTicketId() === ticketId) {
+        this.focusTransferEmailInput(ticketId);
+      } else {
+        this.focusTransferValidateButton(ticketId);
       }
     });
   }
@@ -273,13 +275,6 @@ export class TicketsComponent {
     this.focusAfterRender(
       transferEmailInputId(ticketId),
       () => this.transfer.flowTicketId() === ticketId,
-    );
-  }
-
-  private focusTransferConfirmButton(ticketId: string): void {
-    this.focusAfterRender(
-      transferConfirmButtonId(ticketId),
-      () => this.transfer.confirmation()?.ticketId === ticketId,
     );
   }
 
@@ -295,6 +290,10 @@ export class TicketsComponent {
       transferTriggerId(ticketId),
       () => this.transfer.flowTicketId() !== ticketId,
     );
+  }
+
+  private focusTransferSuccess(): void {
+    this.focusAfterRender('ticket-transfer-success', () => !!this.transfer.success());
   }
 
   private focusAfterRender(elementId: string, guard?: () => boolean): void {

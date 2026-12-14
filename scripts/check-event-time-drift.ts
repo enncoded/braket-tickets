@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 export interface ForbiddenPattern {
@@ -103,7 +103,11 @@ export function listSourceFiles(): string[] {
   })
     .split('\n')
     .filter(Boolean)
-    .filter(shouldScan);
+    .filter(shouldScan)
+    // `git ls-files` keeps a tracked file listed after it is deleted but not
+    // yet committed; skip paths that no longer exist so the scan does not fail
+    // on a file the diff is removing.
+    .filter((file) => existsSync(file));
 }
 
 export function positionFor(

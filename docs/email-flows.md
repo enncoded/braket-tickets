@@ -242,47 +242,51 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
 
 **When Triggered**:
 
-- A sender starts a transfer, before the ticket has moved
+- The sender confirms a transfer; the ticket has already moved when the email goes out
 
-**Subject**: `Ticket transfer started for {eventTitle}`
+**Subject**: `Ticket transferred for {eventTitle}`
 
 **Content**:
 
 - Event title and date
-- The recipient address the sender typed
-- The moment the ticket moves, and how to undo it
+- The recipient address the sender transferred to
+- That the ticket has left their account and cannot be taken back
+- A security line: if they did not do this, change their password
 
 **Flow**:
 
-1. `tickets.transfers.initiateTransfer` inserts the pending transfer
+1. `tickets.transfers.confirmTransfer` moves the ticket and writes the completed transfer row
 2. The same transaction enqueues the receipt through `enqueueEmailDelivery`
 3. Delivery is part of the transfer write, so a transfer that lands always notifies the holder
 
-**Why it goes out at the start and not at the end**: the receipt exists so a compromised account draining tickets is visible while the tickets can still be called back. A receipt that arrives after the ticket has moved is ten minutes too late.
+**Why it still exists**: a completion receipt is how a drained account becomes noticeable the moment a ticket leaves. It is not an undo offer; the transfer cannot be reversed.
 
 **Delivery metadata**: `source: 'ticket_transfer'`, `sourceId: <transfer id>`
 
 ---
 
-### 10. Transferred Ticket (recipient)
+### 10. Received Ticket (recipient)
 
 **Template Function**: `transferredTicketTemplate()` in `backend/convex/email/templates.ts`
 
 **When Triggered**:
 
-- A transfer activates and the recipient becomes the ticket holder
+- A transfer commits and the recipient becomes the ticket holder
 
 **Subject**: `Your ticket for {eventTitle}`
 
 **Content**:
 
-- Who sent it, by display name
+- That they have received a ticket to the event
 - Event details (title, date, location)
 - The new QR code, inline via CID
+- The attached PDF and the note that older copies no longer work
+
+The email names only the event and the ticket. It carries no sender name, price or provenance line.
 
 **Flow**:
 
-1. `tickets.transfers.activateTransfer` moves the ticket and rotates its scan token
+1. `tickets.transfers.confirmTransfer` moves the ticket and rotates its scan token
 2. It schedules `tickets.actions.sendTransferredTicketAction`
 3. The action reads `tickets.transfers.getTransferEmailContext` and renders the PDF against the rotated token
 4. Email sent with the inline QR and the PDF attachment
