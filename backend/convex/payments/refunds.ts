@@ -83,10 +83,10 @@ async function executeAndApplyOrderRefund(
     );
   }
 
-  // Serialize against ticket transfer activation: the claim re-reads the
-  // requested tickets under one transaction and marks them, so a transfer that
-  // commits first makes the claim throw before Stripe is called, and a transfer
-  // that commits after skips these tickets instead of moving them.
+  // Serialize against ticket transfers: the claim re-reads the requested
+  // tickets under one transaction and marks them, so a transfer that commits
+  // first makes the claim throw before Stripe is called, and a transfer
+  // attempted after sees the claim and refuses to move the ticket.
   if (args.ticketIdsToRefund.length > 0) {
     await ctx.runMutation(internal.payments.refunds.claimRefundTickets, {
       orderId: args.orderId,
@@ -222,8 +222,9 @@ const refundTicketEligibilityValidator = v.union(
 );
 
 /**
- * Mark the tickets a refund is about to send to Stripe, so transfer activation
- * leaves them alone while the money is in flight. See `claimTicketsForRefund`.
+ * Mark the tickets a refund is about to send to Stripe, so a concurrent
+ * transfer leaves them alone while the money is in flight. See
+ * `claimTicketsForRefund`.
  */
 export const claimRefundTickets = internalMutation({
   args: {
@@ -454,11 +455,11 @@ export const forceRefundAll = action({
       },
     );
 
-    // A transfer keeps `orderId` so the recipient can resell, but the ticket is
-    // held by the recipient. Refunding the whole order would hand money back for
-    // a seat a different user now holds, with no ticket left in the order to
-    // invalidate. Fail closed: the transfer has to be undone, or the refund
-    // scoped to the tickets still held by the order owner.
+    // A transferred ticket belongs to the recipient, not to the order owner,
+    // and carries no `orderId`. Refunding the whole order would hand money back
+    // for a seat a different user now holds, with no ticket left in the order to
+    // invalidate. Fail closed: scope the refund to the tickets still held by the
+    // order owner.
     const ownerHeldTickets = tickets.filter((ticket) =>
       isTicketHeldByOrderOwner(ticket, order),
     );

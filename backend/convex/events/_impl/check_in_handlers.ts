@@ -436,16 +436,6 @@ export async function checkIn(
       });
     }
 
-    // A ticket in a transfer's undo window is about to change hands. Checking it
-    // in first would mark it used, and activation would then reverse a transfer
-    // the sender already walked somebody in for.
-    if (ticket.pendingTransferId) {
-      return failCheckIn({
-        message:
-          "This ticket is being transferred. It can be undone on the sender's tickets page until the window closes.",
-      });
-    }
-
     // A refund has been committed to Stripe for this ticket and is about to
     // invalidate it. Checking it in first would refund a seat the door already
     // marked as attended.

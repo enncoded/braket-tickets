@@ -173,6 +173,32 @@ export const backfillEventBroadcastDeliveries = migrations.define({
   },
 });
 
+/**
+ * Retires transfer rows left `pending` by the old undo-window flow.
+ *
+ * Transfers are immediate now, so a pending row can never complete. Mark it
+ * `reversed` (the transfer never happened) and clear the matching
+ * `tickets.pendingTransferId` marker. Ownership is untouched: the sender still
+ * holds the ticket, exactly as the retired flow left it.
+ */
+export const retirePendingTicketTransfers = migrations.define({
+  table: 'ticket_transfers',
+  migrateOne: async (ctx, transfer) => {
+    if (transfer.status !== 'pending') return {};
+
+    const ticket = await ctx.db.get('tickets', transfer.ticketId);
+    if (ticket?.pendingTransferId === transfer._id) {
+      await ctx.db.patch('tickets', ticket._id, {pendingTransferId: undefined});
+    }
+
+    return {status: 'reversed' as const, reversedAt: Date.now()};
+  },
+});
+
+export const runTransferRetirement = migrations.runner([
+  internal.migrations.retirePendingTicketTransfers,
+]);
+
 export const runTokenDigestBackfills = migrations.runner([
   internal.migrations.backfillMagicLinkTokenDigests,
   internal.migrations.backfillAdminInviteTokenDigests,

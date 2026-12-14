@@ -367,35 +367,29 @@ function escapeAndFormatMultiline(text: string): string {
   return escapeHtml(text).replace(/\n/g, '<br />');
 }
 
-const transferTimeFormatter = new Intl.DateTimeFormat('en-US', {
-  timeZone: EVENT_DATE_TIME_ZONE,
-  hour: 'numeric',
-  minute: '2-digit',
-});
-
 /**
- * Sent to the recipient once a transfer activates. The ticket PDF and QR are
- * attached by the caller, so the QR here is the inline CID image.
+ * Sent to the recipient once a transfer commits. The ticket PDF and QR are
+ * attached by the caller, so the QR here is the inline CID image. The email
+ * names only the event and the ticket: the product keeps no provenance line,
+ * and the recipient has no reason to see who held it before them.
  */
 export function transferredTicketTemplate(
   event: {title: string; date: string; endDate?: string; location?: string},
-  senderName: string,
   qrCodeSource: string,
   community?: {slug?: string; hasCodeOfConduct?: boolean},
 ): {subject: string; html: string} {
   const dateStr = formatEventDateTime(event);
 
   const safeTitle = escapeHtml(event.title);
-  const safeSenderName = escapeHtml(senderName);
   const safeLocation = event.location ? escapeHtml(event.location) : '';
   const safeQrSource = escapeHtml(qrCodeSource);
 
   const content = `
       <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
-          Ticket transferred to you~ (｡•̀ᴗ-)✧
+          You have received a ticket to ${safeTitle}~ (｡•̀ᴗ-)✧
       </h2>
       <p style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
-          ${safeSenderName} just passed their ticket for <strong style="color: ${baseStyles.accentPink};">${safeTitle}</strong> to you. It's yours now~ the QR on the attached PDF is the one that scans at the door.
+          It's yours now~ the QR on the attached PDF is the one that scans at the door.
       </p>
       <div style="margin: 24px 0; padding: 20px 0; border-top: 1px solid ${baseStyles.border}; border-bottom: 1px solid ${baseStyles.border};">
           <p style="margin: 0 0 8px 0; font-size: 11px; color: ${baseStyles.textDim}; font-family: 'Space Mono', 'Courier New', monospace; text-transform: uppercase; letter-spacing: 1.5px;">EVENT DETAILS</p>
@@ -418,21 +412,22 @@ export function transferredTicketTemplate(
     subject: `Your ticket for ${event.title}`,
     html: wrapEmail(
       content,
-      `A ticket for ${event.title} was transferred to you.`,
+      `You have received a ticket to ${event.title}.`,
     ),
   };
 }
 
 /**
- * Sent to the sender when they start a transfer.
+ * Sent to the sender when a transfer completes.
  *
- * The point is that the sender hears about the transfer the moment it starts, not
- * only when it lands. A receipt that arrives before the ticket has moved is what
- * makes a drained account noticeable while it is still reversible.
+ * The transfer is immediate and irreversible, so this is a completion notice,
+ * not a warning with an undo path. It still exists for a drained account: the
+ * holder learns the moment a ticket leaves, which is when changing a password
+ * still helps.
  */
 export function ticketTransferReceiptTemplate(
   event: {title: string; date: string; endDate?: string; location?: string},
-  args: {senderName: string; recipientEmail: string; activateAt: number},
+  args: {senderName: string; recipientEmail: string},
 ): {subject: string; html: string} {
   const dateStr = formatEventDateTime(event);
   const siteUrl = resolveSiteUrl();
@@ -440,19 +435,16 @@ export function ticketTransferReceiptTemplate(
   const safeTitle = escapeHtml(event.title);
   const safeSenderName = escapeHtml(args.senderName);
   const safeRecipientEmail = escapeHtml(args.recipientEmail);
-  const safeActivateTime = escapeHtml(
-    transferTimeFormatter.format(new Date(args.activateAt)),
-  );
 
   const content = `
       <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
-          Transfer started
+          Transfer complete
       </h2>
       <p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
-          Hey ${safeSenderName}, your ticket for <strong style="color: ${baseStyles.accentPink};">${safeTitle}</strong> is on its way to ${safeRecipientEmail}.
+          Hey ${safeSenderName}, your ticket for <strong style="color: ${baseStyles.accentPink};">${safeTitle}</strong> was transferred to ${safeRecipientEmail}.
       </p>
       <p style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
-          It stays yours until <strong style="color: ${baseStyles.textLight};">${safeActivateTime}</strong>. Until then you can undo it from your tickets page.
+          The ticket is no longer in your account, and this cannot be undone. The recipient now holds the QR that scans at the door.
       </p>
       <div style="margin: 24px 0; padding: 20px 0; border-top: 1px solid ${baseStyles.border}; border-bottom: 1px solid ${baseStyles.border};">
           <p style="margin: 0 0 8px 0; font-size: 11px; color: ${baseStyles.textDim}; font-family: 'Space Mono', 'Courier New', monospace; text-transform: uppercase; letter-spacing: 1.5px;">EVENT DETAILS</p>
@@ -460,16 +452,16 @@ export function ticketTransferReceiptTemplate(
           <p style="margin: 0 0 4px 0; font-size: 16px; color: ${baseStyles.textLight};">${escapeHtml(dateStr)}</p>
       </div>
       <p style="margin: 0; font-size: 14px; line-height: 1.6; color: ${baseStyles.textDim};">
-          Didn't do this? Your account is handing out tickets. Undo the transfer and change your password now.
+          Didn't do this? Your account is handing out tickets. Change your password now.
       </p>
       ${ctaButton(`${siteUrl}/tickets`, 'Manage My Tickets')}
   `;
 
   return {
-    subject: `Ticket transfer started for ${event.title}`,
+    subject: `Ticket transferred for ${event.title}`,
     html: wrapEmail(
       content,
-      `Your ticket for ${event.title} is being transferred.`,
+      `Your ticket for ${event.title} was transferred to ${args.recipientEmail}.`,
     ),
   };
 }

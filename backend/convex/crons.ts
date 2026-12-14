@@ -152,19 +152,4 @@ crons.interval(
   {},
 );
 
-/**
- * Activate Overdue Ticket Transfers
- *
- * The escape hatch for a scheduled job that died, which would otherwise leave
- * the ticket stuck with a sender who has already given it away.
- *
- * @see convex/tickets/transfers.ts - processDueTransfers for implementation
- */
-crons.interval(
-  'activate overdue ticket transfers',
-  {minutes: 5},
-  internal.tickets.transfers.processDueTransfers,
-  {},
-);
-
 export default crons;

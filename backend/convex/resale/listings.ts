@@ -98,10 +98,6 @@ export const listTicketForResale = mutation({
         'This ticket was not issued through a purchase and cannot be listed for resale',
       );
     }
-    // Activation does not check for a listing that opened during the window.
-    if (ticket.pendingTransferId) {
-      throwConflict('This ticket is being transferred to another user');
-    }
 
     const event = await loadEventOrThrow(ctx, ticket.eventId);
     if (!event.resaleEnabled)

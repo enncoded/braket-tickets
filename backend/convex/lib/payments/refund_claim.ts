@@ -43,14 +43,14 @@ export function hasRefundClaim(
  *
  * The refund actions read their amount and owner-held ticket set in action
  * queries, then call Stripe, then `applyExternalRefund` re-reads the order. A
- * transfer activating in that gap would move the ticket out of the order while
+ * transfer committing in that gap would move the ticket out of the order while
  * the buyer's refund is already in flight. This mutation closes the gap: it
  * re-reads every requested ticket under a single transaction and stamps
- * `refundInProgressAt` plus `refundClaimKey`, which `activateTransfer` treats
+ * `refundInProgressAt` plus `refundClaimKey`, which `confirmTransfer` treats
  * as "do not move this ticket".
  *
  * Every reason a refund can no longer proceed fails here, before any money
- * moves. A concurrent activation that commits first makes the ticket no longer
+ * moves. A concurrent transfer that commits first makes the ticket no longer
  * owner-held, so the claim throws and Stripe is never called.
  *
  * The claim key is the Stripe idempotency key of this attempt. A retry with the
