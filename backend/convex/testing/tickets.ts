@@ -189,10 +189,10 @@ export const seedTicketWithoutOrder = testingMutation({
  * Patches a ticket's status directly, to model a state production code reaches
  * only by interleaving (a refunded ticket whose refund claim marker is still
  * set). The production state machine has no transition that leaves those two
- * fields inconsistent, so this helper is the only way to exercise the recovery
- * ordering in `activateTransfer`.
+ * fields inconsistent, so this helper is the only way to exercise that recovery
+ * ordering in the refund-claim tests.
  *
- * PROTECTED: Only callable when IS_TEST env var is set.
+ * PROTECTED: Only callable when IS_TEST env var is set under the vitest runtime.
  */
 export const setTicketStatusForTest = testingMutation({
   args: {

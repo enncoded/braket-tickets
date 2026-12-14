@@ -442,10 +442,9 @@ const schemaTables = {
      */
     qrCode: v.optional(v.string()),
     /**
-     * Set while a transfer to another user is inside its undo window. The ticket
-     * still belongs to the sender until the transfer activates, so this is the
-     * single field that has to be cleared to undo. Check-in and resale listing
-     * both refuse a ticket that carries one.
+     * Legacy pending-transfer marker. Transfers are immediate and irreversible
+     * now, so no code sets this field; a confirm clears any value left by the
+     * retired undo-window flow so old rows do not carry a stale marker.
      */
     pendingTransferId: v.optional(v.id('ticket_transfers')),
     /**
@@ -497,16 +496,15 @@ const schemaTables = {
     ]),
 
   /**
-   * Holder-to-holder ticket transfers, and the audit trail for them.
+   * Holder-to-holder ticket transfers, kept as a completed-history record.
    *
-   * A transfer is `pending` for `TICKET_TRANSFER_UNDO_WINDOW_MS` after it is
-   * created. The ticket stays with the sender the whole time, so undo is one
-   * field clear on `tickets` and there is no revert path to get wrong. When the
-   * window closes, `activateTransfer` moves the ticket to the recipient and the
-   * row becomes `completed`.
+   * A transfer is one transaction: the confirm mutation moves the ticket,
+   * rotates its scan token and writes one `completed` row here. There is no
+   * pending state, undo window or scheduled activation.
    *
-   * `tickets.pendingTransferId` points at the pending row so the guards on
-   * check-in and resale are cheap.
+   * Rows written by the retired undo-window flow may still say `pending` or
+   * `reversed`, and carry `activateAt`/`reversedAt`; nothing reads them, and
+   * the validator keeps those fields so the old rows remain schema-valid.
    *
    * `trustSource` and `trustViaOrganizerId` record why the recipient was
    * allowed to receive this ticket, mirroring the snapshot `ticket_orders`
@@ -519,19 +517,14 @@ const schemaTables = {
     recipientId: v.id('users'),
     status: ticketTransferStatusValidator,
     createdAt: v.number(),
-    /** When ownership moves to the recipient. Also the undo deadline. */
-    activateAt: v.number(),
+    /** Legacy undo-window deadline; never written by the confirm mutation. */
+    activateAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),
+    /** Legacy reversal timestamp from the retired undo flow. */
     reversedAt: v.optional(v.number()),
     trustSource: callerTrustSourceValidator,
     trustViaOrganizerId: v.optional(v.id('organizers')),
-  })
-    .index('by_ticket', ['ticketId'])
-    // The sender's undo-window list, always filtered to `pending`.
-    .index('by_sender_and_status', ['senderId', 'status'])
-    // Drives the safety-net cron: pending rows ordered by the moment they
-    // become due.
-    .index('by_status_and_activateAt', ['status', 'activateAt']),
+  }).index('by_ticket', ['ticketId']),
 
   /**
    * Applications to attend events or join groups.

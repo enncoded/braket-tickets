@@ -320,12 +320,11 @@ export const sendTicketsAction = internalAction({
 });
 
 /**
- * Generates the ticket PDF for a transfer that just activated and emails it to
- * the recipient. Runs after `activateTransfer`, so the QR it renders is the
- * rotated one.
+ * Generates the ticket PDF for a transfer and emails it to the recipient. Runs
+ * after `confirmTransfer`, so the QR it renders is the rotated one.
  *
- * @param transferId - The transfer that activated.
- * @param ticketQrCode - The token captured when the transfer activated. The
+ * @param transferId - The completed transfer.
+ * @param ticketQrCode - The token captured when the transfer committed. The
  *   action prefers it over the ticket's current `qrCode` so an onward transfer
  *   cannot swap the token before this email renders.
  * @internal
@@ -379,7 +378,6 @@ export const sendTransferredTicketAction = internalAction({
 
     const {subject, html} = transferredTicketTemplate(
       event,
-      context.senderName,
       'cid:qrcode',
       {
         slug: context.organizerSlug,

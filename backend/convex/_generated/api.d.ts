@@ -3200,18 +3200,6 @@ export declare const api: {
       >;
     };
     transfers: {
-      forceActivateTransfer: FunctionReference<
-        "mutation",
-        "public",
-        { transferId: Id<"ticket_transfers"> },
-        { outcome: "completed" | "reversed" | "skipped" }
-      >;
-      getPendingTransferIdForTicket: FunctionReference<
-        "query",
-        "public",
-        { ticketId: Id<"tickets"> },
-        Id<"ticket_transfers"> | null
-      >;
       getTicketScanTokenForTest: FunctionReference<
         "query",
         "public",
@@ -3550,30 +3538,11 @@ export declare const api: {
       >;
     };
     transfers: {
-      getMyPendingTransfers: FunctionReference<
-        "query",
-        "public",
-        {},
-        Array<{
-          activateAt: number;
-          eventId: Id<"events">;
-          eventTitle: string;
-          recipientEmail: string;
-          ticketId: Id<"tickets">;
-          transferId: Id<"ticket_transfers">;
-        }>
-      >;
-      initiateTransfer: FunctionReference<
+      confirmTransfer: FunctionReference<
         "mutation",
         "public",
         { recipientEmail: string; ticketId: Id<"tickets"> },
         Id<"ticket_transfers">
-      >;
-      undoTransfer: FunctionReference<
-        "mutation",
-        "public",
-        { transferId: Id<"ticket_transfers"> },
-        null
       >;
     };
   };
@@ -5211,7 +5180,35 @@ export declare const internal: {
       },
       any
     >;
+    retirePendingTicketTransfers: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
     runTokenDigestBackfills: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    runTransferRetirement: FunctionReference<
       "mutation",
       "internal",
       {
@@ -6207,12 +6204,6 @@ export declare const internal: {
       >;
     };
     transfers: {
-      activateTransfer: FunctionReference<
-        "mutation",
-        "internal",
-        { transferId: Id<"ticket_transfers"> },
-        { outcome: "completed" | "reversed" | "skipped" }
-      >;
       getTransferEmailContext: FunctionReference<
         "query",
         "internal",
@@ -6227,22 +6218,9 @@ export declare const internal: {
           organizerSlug?: string;
           recipientEmail: string;
           recipientName: string;
-          senderName: string;
           ticketId: Id<"tickets">;
           ticketQrCode?: string;
         } | null
-      >;
-      listDueTransfersInternal: FunctionReference<
-        "query",
-        "internal",
-        { limit: number; now: number },
-        Array<Id<"ticket_transfers">>
-      >;
-      processDueTransfers: FunctionReference<
-        "action",
-        "internal",
-        {},
-        { completed: number; failed: number; reversed: number; skipped: number }
       >;
     };
   };

@@ -1645,7 +1645,7 @@ export type DataModel = {
   };
   ticket_transfers: {
     document: {
-      activateAt: number;
+      activateAt?: number;
       completedAt?: number;
       createdAt: number;
       eventId: Id<"events">;
@@ -1676,8 +1676,6 @@ export type DataModel = {
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
-      by_sender_and_status: ["senderId", "status", "_creationTime"];
-      by_status_and_activateAt: ["status", "activateAt", "_creationTime"];
       by_ticket: ["ticketId", "_creationTime"];
     };
     searchIndexes: {};
