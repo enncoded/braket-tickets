@@ -18,7 +18,6 @@ type Fixture = {
 async function seedFixture(
   options: {
     visibility?: 'public' | 'private';
-    resaleEnabled?: boolean;
     recipientVetted?: boolean;
   } = {},
 ): Promise<Fixture> {
@@ -46,7 +45,6 @@ async function seedFixture(
     totalTickets: 50,
     status: 'published',
     visibility: options.visibility ?? 'public',
-    resaleEnabled: options.resaleEnabled ?? false,
     organizerId,
   });
 
@@ -269,20 +267,6 @@ describe('ticket transfers', () => {
       ).rejects.toThrow(/only a valid ticket/i);
     });
 
-    it('refuses a ticket that is listed for resale', async () => {
-      const f = await seedFixture({resaleEnabled: true});
-      const recipientEmail = await emailOf(f.t, f.recipientId);
-
-      await f.t.mutation(api.testing.resale.seedResaleListing, {
-        ticketId: f.ticketId,
-        eventId: f.eventId,
-        sellerId: f.senderId,
-        status: 'listed',
-      });
-
-      await expect(confirm(f, recipientEmail)).rejects.toThrow(/resale/i);
-    });
-
     it('refuses a malformed address', async () => {
       const f = await seedFixture();
 
@@ -481,37 +465,6 @@ describe('ticket transfers', () => {
       // The PDF has to carry the token that now resolves at the door, not the
       // one the sender's original PDF was printed with.
       expect(context?.ticketQrCode).toBe(ticket?.qrCode);
-    });
-  });
-
-  describe('guards on other ticket operations', () => {
-    it('refuses to list a ticket that came from no purchase', async () => {
-      const f = await seedFixture({resaleEnabled: true});
-      const compedTicketId = await f.t.mutation(
-        api.testing.tickets.seedTicketWithoutOrder,
-        {userId: f.senderId, eventId: f.eventId},
-      );
-
-      await expect(
-        asSender(f).mutation(api.resale.listings.listTicketForResale, {
-          ticketId: compedTicketId,
-        }),
-      ).rejects.toThrow(/not issued through a purchase/i);
-    });
-
-    it('refuses to list a transferred ticket for resale', async () => {
-      const f = await seedFixture({resaleEnabled: true});
-      const recipientEmail = await emailOf(f.t, f.recipientId);
-
-      await confirm(f, recipientEmail);
-
-      // The transfer cleared `orderId`, so the recipient holds a ticket with no
-      // purchase behind it and the platform will not list it.
-      await expect(
-        asRecipient(f).mutation(api.resale.listings.listTicketForResale, {
-          ticketId: f.ticketId,
-        }),
-      ).rejects.toThrow(/not issued through a purchase/i);
     });
   });
 });

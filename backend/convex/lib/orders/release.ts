@@ -1,7 +1,5 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
-import {isPendingResaleListingStatus} from '../../lib/resale_listing_transitions';
-import {reopenResaleListing} from '../resale/helpers';
 import {requireEventWithInventory} from './inventory';
 
 /**
@@ -91,11 +89,6 @@ export async function releaseOpenOrder(
     await db.patch('event_inventory', inventory._id, {
       heldCount: Math.max(0, inventory.heldCount - order.quantity),
     });
-  } else if (order.resaleListingId) {
-    const listing = await db.get('resale_listings', order.resaleListingId);
-    if (listing && isPendingResaleListingStatus(listing.status)) {
-      await reopenResaleListing(db, listing._id);
-    }
   }
 
   await patchOrderState(db, order, {

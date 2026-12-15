@@ -8,12 +8,6 @@ import {canEditEvent, canScanEvent} from '../../lib/access';
 import {resolveAndCheckInByExternalRef} from './imported_tickets';
 import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
 import {logger} from '../../lib/logger';
-import {findActiveListingForTicket} from '../../lib/resale/read_models';
-import {
-  assertValidListingTransition,
-  buildCancellationPatch,
-  isPendingResaleListingStatus,
-} from '../../lib/resale_listing_transitions';
 import {
   isValidTicketStatus,
   isUsedTicketStatus,
@@ -439,28 +433,6 @@ export async function checkIn(
     // A refund has been committed to Stripe for this ticket and is about to
     // invalidate it. Checking it in first would refund a seat the door already
     // marked as attended.
-    const activeResaleListing = await findActiveListingForTicket(
-      ctx.db,
-      ticketId,
-    );
-
-    if (activeResaleListing) {
-      if (isPendingResaleListingStatus(activeResaleListing.status)) {
-        return failCheckIn({
-          message:
-            'RESALE IN PROGRESS — This ticket is currently being purchased by another user. ' +
-            'The ticket holder has listed this ticket for resale. Do NOT allow entry.',
-        });
-      }
-
-      assertValidListingTransition(activeResaleListing.status, 'cancelled');
-      await ctx.db.patch(
-        'resale_listings',
-        activeResaleListing._id,
-        buildCancellationPatch({now: Date.now()}),
-      );
-    }
-
     const checkedInAt = Date.now();
     const [freshTicket, freshEvent] = await Promise.all([
       ctx.db.get('tickets', ticketId),

@@ -15,17 +15,11 @@ import {
   type TicketTier,
 } from '../../lib/validators/ticketing';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
-import {
-  completePrimaryOrderState,
-  completeResaleOrderState,
-} from '../../lib/orders/complete';
+import {completePrimaryOrderState} from '../../lib/orders/complete';
 import {appendFinancialEvent} from '../../lib/orders/financial_events';
 import {findGuestSessionByToken} from '../../lib/guest_sessions/lifecycle';
 import {prepareLateInvalidRefundState} from '../../lib/orders/late_invalid';
-import {
-  openPrimaryOrderState,
-  openResaleOrderState,
-} from '../../lib/orders/open';
+import {openPrimaryOrderState} from '../../lib/orders/open';
 import {
   getPrimaryHeldInventoryReconciliation,
   repairPrimaryHeldInventoryCount,
@@ -400,27 +394,12 @@ export async function openForGuestHandler(
 }
 
 export async function openResaleHandler(
-  ctx: MutationCtx,
-  args: OpenResaleArgs,
-) {
-  const identity = await resolveCallerIdentity(ctx);
-  if (identity.type !== 'user') {
-    throwOrderError('FORBIDDEN', 'Authentication is required');
-  }
-
-  await rateLimiter.limit(ctx, 'orderOpenResale', {
-    key: `${identity.userId}:${args.eventId}`,
-    throws: true,
-  });
-
-  const order = await openResaleOrderState(ctx, {
-    identity,
-    eventId: args.eventId,
-    tier: args.tier,
-    amountCents: args.totalAmount,
-  });
-
-  return toOpenOrderResult(order);
+  _ctx: MutationCtx,
+  _args: OpenResaleArgs,
+): Promise<never> {
+  // Resale is deleted. The function stays registered for one release so an
+  // already-loaded frontend bundle does not crash; every call fails closed.
+  throwOrderError('LISTING_UNAVAILABLE', 'Resale is no longer available');
 }
 
 export async function claimFreeTicketHandler(
@@ -758,14 +737,6 @@ export async function prepareStripeOrderSettlementHandler(
   }
 
   try {
-    if (order.kind === 'resale') {
-      const result = await completeResaleOrderState(ctx, args);
-      return {
-        ...toCheckoutStatus(result),
-        outcome: 'completed' as const,
-      };
-    }
-
     const result = await completePrimaryOrderState(ctx, {
       ...args,
     });

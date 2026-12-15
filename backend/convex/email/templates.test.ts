@@ -5,7 +5,6 @@ import {
   eventBroadcastTemplate,
   payoutSentTemplate,
   purchasedTicketTemplate,
-  resaleAvailableTemplate,
   ticketPurchaseReminderTemplate,
   vettingDigestTemplate,
   vettingSubmissionTemplate,
@@ -401,23 +400,6 @@ describe('purchasedTicketTemplate — code of conduct', () => {
     );
 
     expect(html).not.toContain('code of conduct');
-  });
-});
-
-describe('resaleAvailableTemplate', () => {
-  it('formats event time in the platform Los Angeles timezone', () => {
-    const {html} = resaleAvailableTemplate(
-      {
-        title: 'Late Night Resale',
-        date: '2026-02-27T07:30:00.000Z',
-        location: 'Afterhours',
-      },
-      'evt_late',
-    );
-
-    expect(html).toContain('Thu, Feb 26, 2026, 11:30 PM PST');
-    expect(html).not.toContain('Fri, Feb 27');
-    expect(html).not.toContain('2026-02-27T07:30:00.000Z');
   });
 });
 

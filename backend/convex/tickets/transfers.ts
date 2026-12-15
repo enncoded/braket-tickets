@@ -10,7 +10,6 @@ import {normalizeEmail, validateEmail} from '../lib/validation';
 import {throwConflict, throwForbidden, throwNotFound} from '../lib/errors';
 import {buildTicketRosterProjection} from '../lib/ticket_roster_projection';
 import {generateTicketScanCode} from '../lib/ticket_scan_codes';
-import {findActiveListingForTicket} from '../lib/resale/read_models';
 import {scheduleBroadcastCatchup} from '../lib/broadcast_catchup';
 import {enqueueEmailDelivery} from '../lib/email_delivery_wrapper';
 import {isUnitTestRuntime} from '../lib/environment';
@@ -80,9 +79,8 @@ async function loadTransferableTicketOrThrow(
  *
  * The QR token rotates on the way in, so the sender's downloaded PDF stops
  * resolving at the door. `orderId` is cleared, so the recipient's ticket has no
- * purchase behind it and cannot be listed for resale on the platform.
- * `guestSessionId` is cleared because the recipient is a registered user, not
- * the sender's guest session.
+ * purchase behind it. `guestSessionId` is cleared because the recipient is a
+ * registered user, not the sender's guest session.
  *
  * @param ticketId - The sender's ticket.
  * @param recipientEmail - The recipient's account email.
@@ -113,14 +111,6 @@ export const confirmTransfer = mutation({
     const event = await loadEventOrThrow(ctx, ticket.eventId);
     if (hasEventEnded(event)) {
       throwConflict('This event has already ended');
-    }
-
-    // Resale and transfer are two ways to hand the same ticket over. Letting the
-    // two settlement paths interleave is how two people end up holding the same
-    // seat.
-    const activeListing = await findActiveListingForTicket(ctx.db, ticket._id);
-    if (activeListing) {
-      throwConflict('This ticket is listed for resale');
     }
 
     // A refund committed to Stripe but not yet applied owns this ticket. The

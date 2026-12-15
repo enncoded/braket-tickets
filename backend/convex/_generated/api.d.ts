@@ -2844,8 +2844,6 @@ export declare const api: {
           paidOutAt?: number;
           poster?: string;
           price: number;
-          resaleEnabled?: boolean;
-          resaleFeePct?: number;
           slidingScaleEnabled?: boolean;
           slidingScaleMax?: number;
           slidingScaleMin?: number;
@@ -2873,8 +2871,6 @@ export declare const api: {
             paidOutAt?: number;
             poster?: string;
             price: number;
-            resaleEnabled?: boolean;
-            resaleFeePct?: number;
             slidingScaleEnabled?: boolean;
             slidingScaleMax?: number;
             slidingScaleMin?: number;
@@ -3054,40 +3050,6 @@ export declare const api: {
           organizerCreated: boolean;
           organizerId: Id<"organizers">;
         }
-      >;
-    };
-    resale: {
-      seedResaleListing: FunctionReference<
-        "mutation",
-        "public",
-        {
-          buyerId?: Id<"users">;
-          cancelledAt?: number;
-          completedAt?: number;
-          eventId: Id<"events">;
-          lostProcessingFeeCents?: number;
-          resaleFeeCents?: number;
-          sellerId: Id<"users">;
-          sellerRefundAmountCents?: number;
-          sellerRefundAttempts?: number;
-          sellerRefundCompletedAt?: number;
-          sellerRefundFailedAt?: number | null;
-          sellerRefundLastError?: string | null;
-          sellerRefundNextRetryAt?: number | null;
-          sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
-          status: "listed" | "pending" | "completed" | "cancelled";
-          ticketId: Id<"tickets">;
-        },
-        Id<"resale_listings">
-      >;
-      setResaleListingStatus: FunctionReference<
-        "mutation",
-        "public",
-        {
-          listingId: Id<"resale_listings">;
-          status: "listed" | "pending" | "completed" | "cancelled";
-        },
-        null
       >;
     };
     tickets: {
@@ -5479,22 +5441,6 @@ export declare const internal: {
           releasedAt?: number;
           state: "open" | "completed" | "released";
         }
-      >;
-    };
-  };
-  resale: {
-    listings: {
-      cleanupStaleResaleListings: FunctionReference<
-        "mutation",
-        "internal",
-        {},
-        null
-      >;
-      notifySubscribersForListedTicket: FunctionReference<
-        "mutation",
-        "internal",
-        { eventId: Id<"events">; sellerId: Id<"users"> },
-        number
       >;
     };
   };

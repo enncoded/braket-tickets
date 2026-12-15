@@ -2,21 +2,13 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {scheduleBroadcastCatchup} from '../../lib/broadcast_catchup';
 import {isTestEnvironment, isUnitTestRuntime} from '../../lib/environment';
-import {
-  assertValidListingTransition,
-  buildAcquirePatch,
-  isListedResaleListingStatus,
-  isPendingResaleListingStatus,
-} from '../../lib/resale_listing_transitions';
 import {enqueueTicketEmailDelivery} from '../../lib/email_delivery_wrapper';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {generateTicketScanCode} from '../../lib/ticket_scan_codes';
-import {finalizeResaleState} from '../resale/settlement';
 import {assertEventStillFulfillable, throwOrderError} from './access';
 import {appendFinancialEvent} from './financial_events';
 import {
   assertInventoryCanCoverQuantity,
-  getRemainingPrimaryInventory,
   requireEventWithInventory,
 } from './inventory';
 import {patchOrderState} from './release';
@@ -162,107 +154,6 @@ export async function completePrimaryOrderState(
   }
 
   await enqueueTicketEmailForOrder(ctx, completedOrder);
-
-  return completedOrder;
-}
-
-export async function completeResaleOrderState(
-  ctx: MutationCtx,
-  args: {
-    orderId: Id<'ticket_orders'>;
-    stripePaymentIntentId?: string;
-    stripeChargeId?: string;
-    stripeEventId?: string;
-    now?: number;
-    note?: string;
-  },
-): Promise<Doc<'ticket_orders'>> {
-  const order = await ctx.db.get('ticket_orders', args.orderId);
-  if (!order || order.kind !== 'resale' || !order.resaleListingId) {
-    throwOrderError('INVALID_STATE', 'Resale order not found');
-  }
-
-  const now = args.now ?? Date.now();
-  if (order.state === 'completed') {
-    return order;
-  }
-
-  const {event, inventory} = await requireEventWithInventory(
-    {db: ctx.db},
-    order.eventId,
-  );
-  assertEventStillFulfillable(event);
-  if (getRemainingPrimaryInventory(event, inventory) > 0) {
-    throwOrderError(
-      'LISTING_UNAVAILABLE',
-      'Resale checkout is only available while the event is sold out',
-    );
-  }
-
-  const listing = await ctx.db.get('resale_listings', order.resaleListingId);
-  if (!listing) {
-    throwOrderError('LISTING_UNAVAILABLE', 'Resale listing not found');
-  }
-
-  if (order.state === 'released' && order.releaseReason === 'expired') {
-    if (isListedResaleListingStatus(listing.status)) {
-      if (!order.userId) {
-        throwOrderError('INVALID_STATE', 'Resale order missing buyer userId');
-      }
-      assertValidListingTransition(listing.status, 'pending');
-      await ctx.db.patch(
-        'resale_listings',
-        listing._id,
-        buildAcquirePatch({
-          buyerId: order.userId,
-          pendingOrderId: order._id,
-        }),
-      );
-    } else if (
-      !isPendingResaleListingStatus(listing.status) ||
-      listing.pendingOrderId !== order._id
-    ) {
-      throwOrderError(
-        'LISTING_UNAVAILABLE',
-        'Resale listing is no longer available',
-      );
-    }
-  }
-
-  await finalizeResaleState(ctx, {
-    orderId: order._id,
-    now,
-  });
-
-  await patchOrderState(ctx.db, order, {
-    state: 'completed',
-    releaseReason: undefined,
-    completedAt: now,
-    releasedAt: undefined,
-    stripePaymentIntentId:
-      args.stripePaymentIntentId ?? order.stripePaymentIntentId,
-    stripeChargeId: args.stripeChargeId ?? order.stripeChargeId,
-  });
-
-  await appendFinancialEvent(ctx.db, {
-    orderId: order._id,
-    eventId: order.eventId,
-    kind: 'payment_captured',
-    amountCents: order.amountCents,
-    stripePaymentIntentId: args.stripePaymentIntentId,
-    stripeChargeId: args.stripeChargeId,
-    stripeEventId: args.stripeEventId,
-    note: args.note,
-    occurredAt: now,
-  });
-
-  const completedOrder = await ctx.db.get('ticket_orders', order._id);
-  if (!completedOrder) {
-    throwOrderError(
-      'INVALID_STATE',
-      'Completed resale order could not be loaded',
-    );
-  }
 
   return completedOrder;
 }

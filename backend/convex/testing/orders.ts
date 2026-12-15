@@ -332,7 +332,6 @@ export async function seedSandboxPurchaseFixtureImpl(
       slidingScaleEnabled: false,
       slidingScaleMin: 0,
       slidingScaleMax: 0,
-      resaleEnabled: false,
     });
   }
 

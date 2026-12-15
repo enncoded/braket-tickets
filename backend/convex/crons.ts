@@ -10,13 +10,6 @@ crons.interval(
   {},
 );
 
-crons.interval(
-  'cleanup stale resale listings',
-  {minutes: 30},
-  internal.resale.listings.cleanupStaleResaleListings,
-  {},
-);
-
 /**
  * Cleanup Expired Guest Sessions
  *

@@ -9,7 +9,6 @@ import {
   canPurchaseEventForUser,
   type PurchaseAccess,
 } from '../../lib/access/purchase';
-import {isListedResaleListingStatus} from '../../lib/resale_listing_transitions';
 import {ticketSalesStatusValidator} from '../../lib/validators/events';
 import {isActiveTicketStatus} from '../../lib/validators/ticketing';
 import {throwInvalidInput} from '../../lib/errors';
@@ -104,9 +103,7 @@ export interface EventAvailabilityAdmin extends EventAvailabilityUser {
 }
 
 export type EventAvailabilityResult =
-  | EventAvailabilityAdmin
-  | EventAvailabilityUser
-  | null;
+  EventAvailabilityAdmin | EventAvailabilityUser | null;
 
 export function buildAdminAvailability(
   base: AvailabilityShape,
@@ -129,15 +126,11 @@ export function buildUserAvailability(
     isSoldOut: base.isSoldOut,
     userTicketCount: base.userTicketCount,
     ticketSalesStatus: base.ticketSalesStatus,
-    resaleAvailable: base.resaleAvailable,
-    resaleEnabled: base.resaleEnabled,
+    // Historical shape: resale is deleted, so these stay false/absent until
+    // the generated API and frontend drop them.
+    resaleAvailable: 0,
+    resaleEnabled: false,
     purchaseAccess: base.purchaseAccess,
-    ...(base.isSubscribedToResaleNotifications !== undefined
-      ? {
-          isSubscribedToResaleNotifications:
-            base.isSubscribedToResaleNotifications,
-        }
-      : {}),
   };
 }
 
@@ -201,57 +194,19 @@ async function countUserTicketsForEvents(args: {
   );
 }
 
-async function countListedResaleTicketsForEvent(
-  db: Pick<QueryCtx['db'], 'query'>,
-  eventId: Id<'events'>,
-): Promise<number> {
-  return countMatchingInQuery(
-    db
-      .query('resale_listings')
-      .withIndex('by_event_status', (q) =>
-        q.eq('eventId', eventId).eq('status', 'listed'),
-      ),
-    (listing) => isListedResaleListingStatus(listing.status),
-  );
-}
-
-async function hasResaleNotificationSubscription(
-  db: Pick<QueryCtx['db'], 'query'>,
-  userId: Id<'users'>,
-  eventId: Id<'events'>,
-): Promise<boolean> {
-  const subscription = await db
-    .query('resale_notifications')
-    .withIndex('by_user_event', (q) =>
-      q.eq('userId', userId).eq('eventId', eventId),
-    )
-    .first();
-
-  return subscription !== null;
-}
-
 function buildAvailabilityBase(args: {
   inventory: EventInventorySummary;
   ticketSalesStatus: 'active' | 'paused' | 'ended';
   userTicketCount: number;
-  resaleAvailable: number;
-  resaleEnabled: boolean;
-  isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
 }): AvailabilityShape {
   return {
     isSoldOut: args.inventory.isSoldOut,
     userTicketCount: args.userTicketCount,
     ticketSalesStatus: args.ticketSalesStatus,
-    resaleAvailable: args.resaleAvailable,
-    resaleEnabled: args.resaleEnabled,
+    resaleAvailable: 0,
+    resaleEnabled: false,
     purchaseAccess: args.purchaseAccess,
-    ...(args.isSubscribedToResaleNotifications !== undefined
-      ? {
-          isSubscribedToResaleNotifications:
-            args.isSubscribedToResaleNotifications,
-        }
-      : {}),
   };
 }
 
@@ -261,18 +216,12 @@ function buildEventAvailabilityResult(args: {
   isRootAdmin: boolean;
   ticketSalesStatus: 'active' | 'paused' | 'ended';
   userTicketCount: number;
-  resaleAvailable: number;
-  resaleEnabled: boolean;
-  isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
 }): EventAvailabilityResult {
   const base = buildAvailabilityBase({
     inventory: args.inventory,
     ticketSalesStatus: args.ticketSalesStatus,
     userTicketCount: args.userTicketCount,
-    resaleAvailable: args.resaleAvailable,
-    resaleEnabled: args.resaleEnabled,
-    isSubscribedToResaleNotifications: args.isSubscribedToResaleNotifications,
     purchaseAccess: args.purchaseAccess,
   });
 
@@ -290,7 +239,6 @@ function buildBatchAvailabilityMap(args: {
   eventIds: Id<'events'>[];
   events: Array<Doc<'events'> | null>;
   inventoryByEventId: Map<Id<'events'>, EventInventorySummary>;
-  resaleByEventId: Map<Id<'events'>, number>;
   userTicketsByEventId: Map<Id<'events'>, number>;
   purchaseAccessByEventId: Map<Id<'events'>, PurchaseAccess>;
   isRootAdmin: boolean;
@@ -311,8 +259,6 @@ function buildBatchAvailabilityMap(args: {
       isRootAdmin: args.isRootAdmin,
       ticketSalesStatus: event.ticketSalesStatus ?? 'active',
       userTicketCount: args.userTicketsByEventId.get(eventId) ?? 0,
-      resaleAvailable: args.resaleByEventId.get(eventId) ?? 0,
-      resaleEnabled: event.resaleEnabled ?? false,
       purchaseAccess: args.purchaseAccessByEventId.get(eventId) ?? {
         allowed: false,
       },
@@ -349,17 +295,16 @@ export async function loadEventAvailability(
       userTicketCount: 0,
       ticketSalesStatus,
       resaleAvailable: 0,
-      resaleEnabled: event.resaleEnabled ?? false,
+      resaleEnabled: false,
       purchaseAccess,
     });
   }
 
-  const [userTicketCount, resaleAvailable, isSubscribedToResaleNotifications] =
-    await Promise.all([
-      countUserTicketsForEvent(ctx.db, userId, args.eventId),
-      countListedResaleTicketsForEvent(ctx.db, args.eventId),
-      hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
-    ]);
+  const userTicketCount = await countUserTicketsForEvent(
+    ctx.db,
+    userId,
+    args.eventId,
+  );
 
   return buildEventAvailabilityResult({
     event,
@@ -367,9 +312,6 @@ export async function loadEventAvailability(
     isRootAdmin: isRootAdminUser,
     ticketSalesStatus,
     userTicketCount,
-    resaleAvailable,
-    resaleEnabled: event.resaleEnabled ?? false,
-    isSubscribedToResaleNotifications,
     purchaseAccess,
   });
 }
@@ -412,54 +354,41 @@ export async function loadBatchEventAvailability(
 
   const orderedValidEventIds = Array.from(validEventIds);
 
-  const [
-    userTicketsByEventId,
-    resaleCounts,
-    inventoryResults,
-    purchaseAccessResults,
-  ] = await Promise.all([
-    countUserTicketsForEvents({
-      db: ctx.db,
-      userId,
-      eventIds: orderedValidEventIds,
-    }),
-    Promise.all(
-      orderedValidEventIds.map(async (eventId) => ({
-        eventId,
-        count: await countListedResaleTicketsForEvent(ctx.db, eventId),
-      })),
-    ),
-    Promise.all(
-      orderedValidEventIds.map(async (eventId) => {
-        const event = eventById.get(eventId)!;
-        return {
-          eventId,
-          inventory: await resolveEventInventory({
-            db: ctx.db,
-            event,
+  const [userTicketsByEventId, inventoryResults, purchaseAccessResults] =
+    await Promise.all([
+      countUserTicketsForEvents({
+        db: ctx.db,
+        userId,
+        eventIds: orderedValidEventIds,
+      }),
+      Promise.all(
+        orderedValidEventIds.map(async (eventId) => {
+          const event = eventById.get(eventId)!;
+          return {
             eventId,
-          }),
-        };
-      }),
-    ),
-    Promise.all(
-      orderedValidEventIds.map(async (eventId) => {
-        const event = eventById.get(eventId)!;
-        return {
-          eventId,
-          access: await canPurchaseEventForUser(ctx, userId, event),
-        };
-      }),
-    ),
-  ]);
+            inventory: await resolveEventInventory({
+              db: ctx.db,
+              event,
+              eventId,
+            }),
+          };
+        }),
+      ),
+      Promise.all(
+        orderedValidEventIds.map(async (eventId) => {
+          const event = eventById.get(eventId)!;
+          return {
+            eventId,
+            access: await canPurchaseEventForUser(ctx, userId, event),
+          };
+        }),
+      ),
+    ]);
 
   const inventoryByEventId = new Map(
     inventoryResults.map(
       ({eventId, inventory}) => [eventId, inventory] as const,
     ),
-  );
-  const resaleByEventId = new Map(
-    resaleCounts.map(({eventId, count}) => [eventId, count] as const),
   );
   const purchaseAccessByEventId = new Map(
     purchaseAccessResults.map(
@@ -471,7 +400,6 @@ export async function loadBatchEventAvailability(
     eventIds: args.eventIds,
     events: visibleEvents,
     inventoryByEventId,
-    resaleByEventId,
     userTicketsByEventId,
     purchaseAccessByEventId,
     isRootAdmin: isRootAdminUser,

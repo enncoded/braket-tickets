@@ -148,80 +148,9 @@ describe('per-surface management query oversized datasets', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
     await expectOversizeError(
-      () => asAdmin.action(api.events.management.getManagementPurchases, {eventId}),
+      () =>
+        asAdmin.action(api.events.management.getManagementPurchases, {eventId}),
       orderLimit,
-    );
-  });
-
-  it('resale: throws an explicit limit error when resale listing metrics would be truncated', async () => {
-    const t = convexTest();
-    const {adminId, eventId} = await setupManagementFixture(t);
-    const sellerId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk seller user for limit test; createUserDirectly would be redundant overhead
-      ctx.db.insert('users', {name: 'Bulk Seller'}),
-    );
-    const ticketId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- single ticket for resale listing seed; seedTicket would update inventory count which is irrelevant to this limit test
-      ctx.db.insert('tickets', {
-        eventId,
-        userId: sellerId,
-        status: 'valid',
-        tier: 'regular',
-      }),
-    );
-    const totalListings = MANAGEMENT_DATASET_LIMITS.resaleListings + 1;
-
-    await insertMany(t, totalListings, async (_offset, count) => {
-      await t.run(async (ctx) => {
-        for (let index = 0; index < count; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert to exceed dataset limit; no production composite for resale_listings
-          await ctx.db.insert('resale_listings', {
-            eventId,
-            ticketId,
-            sellerId,
-            status: 'listed',
-          });
-        }
-      });
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    await expectOversizeError(
-      () => asAdmin.action(api.events.management.getManagementResale, {eventId}),
-      MANAGEMENT_DATASET_LIMITS.resaleListings,
-    );
-  });
-
-  it('resale: throws an explicit limit error when resale notification metrics would be truncated', async () => {
-    const t = convexTest();
-    const {adminId, eventId} = await setupManagementFixture(t);
-    const userId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- watcher user for limit test; createUserDirectly would be redundant overhead
-      ctx.db.insert('users', {
-        name: 'Resale Watcher',
-        email: 'watcher@example.com',
-      }),
-    );
-    const totalNotifications =
-      MANAGEMENT_DATASET_LIMITS.resaleNotifications + 1;
-
-    await insertMany(t, totalNotifications, async (_offset, count) => {
-      await t.run(async (ctx) => {
-        for (let index = 0; index < count; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert to exceed dataset limit; no production composite for resale_notifications
-          await ctx.db.insert('resale_notifications', {
-            eventId,
-            userId,
-            email: 'watcher@example.com',
-          });
-        }
-      });
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    await expectOversizeError(
-      () => asAdmin.action(api.events.management.getManagementResale, {eventId}),
-      MANAGEMENT_DATASET_LIMITS.resaleNotifications,
     );
   });
 });

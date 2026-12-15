@@ -18,7 +18,6 @@ import {
   insertSeedMagicLink,
   insertSeedMagicLinkRedemption,
 } from './magic_links';
-import {insertSeedResaleListing} from './resale';
 import {
   insertSeedAdminInvite,
   insertSeedAuditLog,
@@ -344,8 +343,6 @@ export async function insertSeedDemoData(
     slidingScaleEnabled: true,
     slidingScaleMin: 1500,
     slidingScaleMax: 4000,
-    resaleEnabled: true,
-    resaleFeePct: 5,
     poster: posterIds?.concreteWax,
   });
 
@@ -368,8 +365,6 @@ export async function insertSeedDemoData(
     visibility: 'public_viewable',
     organizerId: lot45Id,
     ticketSalesStatus: 'ended',
-    resaleEnabled: true,
-    resaleFeePct: 10,
     paidOutAt: Date.now() - 7 * 24 * 60 * 60 * 1000,
     poster: posterIds?.lowFrequency,
   });
@@ -443,8 +438,6 @@ export async function insertSeedDemoData(
     status: 'published',
     visibility: 'public',
     organizerId: midnightSoundId,
-    resaleEnabled: true,
-    resaleFeePct: 5,
     poster: posterIds?.rooftopListening,
   });
 
@@ -639,8 +632,8 @@ export async function insertSeedDemoData(
     checkedInBy: barneyId,
   });
 
-  // Barney's Low Frequency ticket — valid (not checked in), used for resale listing
-  const barneyLowFreqTicket = await insertSeedTicket(ctx, {
+  // Barney's Low Frequency ticket — valid (not checked in)
+  await insertSeedTicket(ctx, {
     userId: barneyId,
     eventId: lowFrequencyId,
     orderId: barneyLowFreqOrder,
@@ -690,7 +683,7 @@ export async function insertSeedDemoData(
     tier: 'regular',
   });
 
-  const kimRooftopTicket = await insertSeedTicket(ctx, {
+  await insertSeedTicket(ctx, {
     userId: kimId,
     eventId: rooftopListeningId,
     orderId: kimRooftopOrder,
@@ -898,23 +891,6 @@ export async function insertSeedDemoData(
     guestSessionId: guestSession1,
   });
 
-  // ── 11. Resale listings ──
-  await insertSeedResaleListing(ctx, {
-    ticketId: barneyLowFreqTicket,
-    eventId: lowFrequencyId,
-    sellerId: barneyId,
-    status: 'listed',
-  });
-
-  // Cancelled resale — Kim listed her Rooftop Listening ticket but withdrew
-  await insertSeedResaleListing(ctx, {
-    ticketId: kimRooftopTicket,
-    eventId: rooftopListeningId,
-    sellerId: kimId,
-    status: 'cancelled',
-    cancelledAt: Date.now() - 2 * 24 * 60 * 60 * 1000,
-  });
-
   // ── 12. Admin audit log entries ──
   await insertSeedAuditLog(ctx, {
     adminId: kimId,
@@ -1010,14 +986,6 @@ export async function insertSeedDemoData(
   // ── User flags ──
   // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- No mutation for globalMarketingOptOut — direct user preference toggle
   await ctx.db.patch('users', tobiasId, {globalMarketingOptOut: true});
-
-  // ── 15. Resale notifications ──
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- No composite for resale_notifications — notification subscription with no business logic
-  await ctx.db.insert('resale_notifications', {
-    userId: tobiasId,
-    eventId: lowFrequencyId,
-    email: 'tobias@example.com',
-  });
 
   // ── 16. Event broadcasts ──
   // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- No composite for eventBroadcasts — demo data seed for display only

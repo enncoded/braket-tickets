@@ -29,9 +29,7 @@ export interface SliderConfigInput {
 }
 
 export type AnnouncementInput =
-  | {mode: 'skip'}
-  | {mode: 'now'}
-  | {mode: 'scheduled'; scheduledFor: number};
+  {mode: 'skip'} | {mode: 'now'} | {mode: 'scheduled'; scheduledFor: number};
 
 type EventCreateFields = Omit<Doc<'events'>, '_id' | '_creationTime'>;
 
@@ -65,11 +63,10 @@ export interface CreateEventInput extends EventWriteValidationInput {
   announcement?: AnnouncementInput;
 }
 
-export interface UpdateEventInput
-  extends Omit<
-    EventWriteValidationInput,
-    'description' | 'location' | 'maxTicketsPerUser'
-  > {
+export interface UpdateEventInput extends Omit<
+  EventWriteValidationInput,
+  'description' | 'location' | 'maxTicketsPerUser'
+> {
   title?: string;
   // `null` is an explicit clear sentinel on these optional fields (update
   // only). It survives the wire where an omitted key cannot express "remove".
@@ -177,15 +174,6 @@ export function validateUpdateEventInput(args: UpdateEventInput) {
     'Supporter default price',
     true,
   );
-
-  if (
-    args.resaleFeePct !== undefined &&
-    (args.resaleFeePct < 0 || args.resaleFeePct > 100)
-  ) {
-    throwInvalidInput('Resale fee percentage must be between 0 and 100', {
-      field: 'resaleFeePct',
-    });
-  }
 }
 
 export function toEventCreateFields(args: CreateEventInput): EventCreateFields {
@@ -210,6 +198,8 @@ export function toEventUpdatePatch(args: UpdateEventInput): EventUpdatePatch {
     supporterDefaultPrice,
     maxTicketsPerUser,
     announcement: _announcement,
+    resaleEnabled: _resaleEnabled,
+    resaleFeePct: _resaleFeePct,
     ...rest
   } = args;
   const updates: Partial<Doc<'events'>> = {...rest};

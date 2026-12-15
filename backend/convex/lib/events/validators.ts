@@ -6,11 +6,12 @@ import {
   ticketSalesStatusValidator,
 } from '../../lib/validators/events';
 import {
+  resaleListingStatusValidator,
+  sellerRefundStateValidator,
   ticketStatusValidator,
   tierValidator,
 } from '../../lib/validators/ticketing';
 import {guestTypeValidator} from '../../lib/validators/guests';
-import {resaleListingFields} from '../../lib/resale/validators';
 export {publicEventCardValidator} from '@shared/contracts/public-event';
 
 export const eventDocFields = {
@@ -214,6 +215,33 @@ export const managementPurchasesValidator = v.object({
   event: canonicalEventDocValidator,
   purchases: v.array(purchaseObject),
 });
+
+/**
+ * Historical `resale_listings` row shape. The resale subsystem is deleted, so
+ * this exists only to keep the admin API's old return shape type-stable until
+ * the frontend drops its resale surface.
+ */
+export const resaleListingFields = {
+  _id: v.id('resale_listings'),
+  _creationTime: v.number(),
+  ticketId: v.id('tickets'),
+  eventId: v.id('events'),
+  sellerId: v.id('users'),
+  status: resaleListingStatusValidator,
+  buyerId: v.optional(v.id('users')),
+  pendingOrderId: v.optional(v.id('ticket_orders')),
+  sellerRefundAmountCents: v.optional(v.number()),
+  lostProcessingFeeCents: v.optional(v.number()),
+  resaleFeeCents: v.optional(v.number()),
+  sellerRefundState: v.optional(sellerRefundStateValidator),
+  sellerRefundAttempts: v.optional(v.number()),
+  sellerRefundCompletedAt: v.optional(v.number()),
+  sellerRefundFailedAt: v.optional(v.union(v.number(), v.null())),
+  sellerRefundNextRetryAt: v.optional(v.union(v.number(), v.null())),
+  sellerRefundLastError: v.optional(v.union(v.string(), v.null())),
+  completedAt: v.optional(v.number()),
+  cancelledAt: v.optional(v.number()),
+};
 
 export const managementResaleValidator = v.object({
   event: canonicalEventDocValidator,

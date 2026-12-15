@@ -15,7 +15,6 @@ async function createEventWithInventory(
     date: string;
     status: EventStatus;
     visibility: EventVisibility;
-    resaleEnabled: boolean;
   }> = {},
 ): Promise<{
   eventId: Id<'events'>;
@@ -32,7 +31,6 @@ async function createEventWithInventory(
     date: overrides.date ?? '2027-06-01T00:00:00.000Z',
     status: overrides.status ?? 'published',
     visibility: overrides.visibility ?? 'public',
-    resaleEnabled: overrides.resaleEnabled,
     organizerId,
   });
   const inventoryId = await t.run(async (ctx) => {
@@ -584,83 +582,6 @@ describe('Events Availability', () => {
         now: Date.now(),
       }),
     ).rejects.toThrow('missing inventoryId');
-  });
-});
-
-describe('getAvailability resale notification subscription', () => {
-  it('returns isSubscribedToResaleNotifications false when not subscribed', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Regular User',
-      email: 'user@test.com',
-    });
-
-    const {eventId} = await createEventWithInventory(t, {resaleEnabled: true});
-
-    const asUser = t.withIdentity({subject: userId});
-    const availability = await asUser.query(api.events.public.getAvailability, {
-      eventId,
-      now: Date.now(),
-    });
-
-    expect(availability?.isSubscribedToResaleNotifications).toBe(false);
-  });
-
-  it('returns isSubscribedToResaleNotifications true after subscribing', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Regular User',
-      email: 'user@test.com',
-    });
-
-    const {eventId} = await createEventWithInventory(t, {resaleEnabled: true});
-
-    const asUser = t.withIdentity({subject: userId});
-
-    // Subscribe to notifications
-    await asUser.mutation(api.resale.listings.subscribeToResaleNotifications, {
-      eventId,
-    });
-
-    const availability = await asUser.query(api.events.public.getAvailability, {
-      eventId,
-      now: Date.now(),
-    });
-
-    expect(availability?.isSubscribedToResaleNotifications).toBe(true);
-  });
-
-  it('returns isSubscribedToResaleNotifications false after unsubscribing', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Regular User',
-      email: 'user@test.com',
-    });
-
-    const {eventId} = await createEventWithInventory(t, {resaleEnabled: true});
-
-    const asUser = t.withIdentity({subject: userId});
-
-    // Subscribe then unsubscribe
-    await asUser.mutation(api.resale.listings.subscribeToResaleNotifications, {
-      eventId,
-    });
-    await asUser.mutation(
-      api.resale.listings.unsubscribeFromResaleNotifications,
-      {
-        eventId,
-      },
-    );
-
-    const availability = await asUser.query(api.events.public.getAvailability, {
-      eventId,
-      now: Date.now(),
-    });
-
-    expect(availability?.isSubscribedToResaleNotifications).toBe(false);
   });
 });
 

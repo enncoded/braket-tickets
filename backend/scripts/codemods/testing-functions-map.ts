@@ -19,7 +19,6 @@ export type TestingFunctionDomain =
   | 'tickets'
   | 'orders'
   | 'guests'
-  | 'resale'
   | 'trust_links'
   | 'magic_links'
   | 'marketing'
@@ -82,11 +81,6 @@ export const TESTING_FUNCTIONS_DOMAIN_MAP = {
   seedGuest: 'guests',
   getGuest: 'guests',
   listGuestsByEvent: 'guests',
-
-  // resale.ts
-  seedResaleListing: 'resale',
-  getResaleListing: 'resale',
-  getResaleListingsByEvent: 'resale',
 
   // trust_links.ts
   seedTrustLink: 'trust_links',

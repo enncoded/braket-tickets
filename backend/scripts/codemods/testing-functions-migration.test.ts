@@ -6,7 +6,11 @@ import {fileURLToPath} from 'node:url';
 
 import {describe, expect, it, vi} from 'vitest';
 
-import {parseArgs, rewriteSourceText, run} from './testing-functions-migration.ts';
+import {
+  parseArgs,
+  rewriteSourceText,
+  run,
+} from './testing-functions-migration.ts';
 import {
   TESTING_FUNCTIONS_DOMAIN_MAP,
   isKnownTestingFunction,
@@ -20,14 +24,16 @@ function readFixture(name: string): string {
 }
 
 describe('TESTING_FUNCTIONS_DOMAIN_MAP', () => {
-  it('covers every registered export (60 total)', () => {
-    expect(Object.keys(TESTING_FUNCTIONS_DOMAIN_MAP)).toHaveLength(60);
+  it('covers every registered export (57 total)', () => {
+    expect(Object.keys(TESTING_FUNCTIONS_DOMAIN_MAP)).toHaveLength(57);
   });
 
   it('routes representative names to the right domain', () => {
     expect(TESTING_FUNCTIONS_DOMAIN_MAP.seedEvent).toBe('events');
     expect(TESTING_FUNCTIONS_DOMAIN_MAP._getByEmailInternal).toBe('users');
-    expect(TESTING_FUNCTIONS_DOMAIN_MAP.seedUserAndGetTokens).toBe('users_node');
+    expect(TESTING_FUNCTIONS_DOMAIN_MAP.seedUserAndGetTokens).toBe(
+      'users_node',
+    );
     expect(TESTING_FUNCTIONS_DOMAIN_MAP.seedDemoData).toBe('demo');
     expect(TESTING_FUNCTIONS_DOMAIN_MAP.clearAll).toBe('utilities');
   });
@@ -71,7 +77,9 @@ describe('rewriteSourceText', () => {
     expect(rewrites).toBe(1);
     expect(unknowns).toEqual([]);
     expect(dynamic).toEqual([]);
-    expect(after).toContain('const {seedEvent, getEvent} = api.testing.events;');
+    expect(after).toContain(
+      'const {seedEvent, getEvent} = api.testing.events;',
+    );
     expect(after).not.toContain('api.testing_functions');
   });
 
@@ -125,7 +133,8 @@ describe('run (filesystem harness)', () => {
     const caller = `${repoRoot}/backend/convex/communities/applications.test.ts`;
 
     const contents: Record<string, string> = {
-      [generated]: 'export const api = { testing_functions: { seedEvent: {} } };',
+      [generated]:
+        'export const api = { testing_functions: { seedEvent: {} } };',
       [sourceFile]: 'export const seedEvent = () => {};',
       [caller]:
         "import {api} from '@convex/_generated/api';\n" +
@@ -188,9 +197,10 @@ describe('run (filesystem harness)', () => {
     const caller = `${repoRoot}/backend/convex/communities/applications.test.ts`;
 
     const listFiles = vi.fn((_globs: string[]): string[] => [caller]);
-    const readFile = vi.fn((_p: string): string =>
-      "import {api} from '@convex/_generated/api';\n" +
-      'await t.mutation(api.testing_functions.seedEvent, {});',
+    const readFile = vi.fn(
+      (_p: string): string =>
+        "import {api} from '@convex/_generated/api';\n" +
+        'await t.mutation(api.testing_functions.seedEvent, {});',
     );
     const writeFile = vi.fn((_p: string, _c: string): void => {
       throw new Error('dry-run must not write');
@@ -219,9 +229,10 @@ describe('run (filesystem harness)', () => {
     const caller = `${repoRoot}/backend/convex/weird.test.ts`;
 
     const listFiles = vi.fn((_globs: string[]): string[] => [caller]);
-    const readFile = vi.fn((_p: string): string =>
-      "import {api} from '@convex/_generated/api';\n" +
-      'await t.mutation(api.testing_functions.seedSomethingUnknown, {});',
+    const readFile = vi.fn(
+      (_p: string): string =>
+        "import {api} from '@convex/_generated/api';\n" +
+        'await t.mutation(api.testing_functions.seedSomethingUnknown, {});',
     );
     const writeFile = vi.fn();
 
@@ -258,8 +269,9 @@ describe('parseArgs', () => {
   });
 
   it('--paths is repeatable', () => {
-    expect(parseArgs(['--paths', 'frontend/**/*.ts', '--paths', 'backend/**/*.ts']))
-      .toMatchObject({paths: ['frontend/**/*.ts', 'backend/**/*.ts']});
+    expect(
+      parseArgs(['--paths', 'frontend/**/*.ts', '--paths', 'backend/**/*.ts']),
+    ).toMatchObject({paths: ['frontend/**/*.ts', 'backend/**/*.ts']});
   });
 
   it('throws on unknown arguments', () => {

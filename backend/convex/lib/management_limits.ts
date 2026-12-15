@@ -39,18 +39,6 @@ export const MANAGEMENT_DATASET_LIMITS = {
    * chargeback) and the revenue rollup must read all of them for accuracy.
    */
   orderFinancialEvents: 20_000,
-  /**
-   * `resaleListings` are bounded per-event and rarely dense — a cap of 5k is
-   * already ~5× the largest resale surge we've seen and keeps the listing +
-   * buyer-match read pattern inside the transaction budget.
-   */
-  resaleListings: 5_000,
-  /**
-   * `resaleNotifications` are opt-in, sparse records. 1k is generous for the
-   * real-world volume; the low cap keeps the listings+notifications twin
-   * read under budget even when both are near their individual limits.
-   */
-  resaleNotifications: 1_000,
 } as const;
 
 export const MANAGEMENT_DATA_TOO_LARGE_CODE = 'MANAGEMENT_DATA_TOO_LARGE';
@@ -67,10 +55,6 @@ function formatManagementDatasetLabel(dataset: ManagementDatasetKey): string {
       return 'orders';
     case 'orderFinancialEvents':
       return 'order financial events';
-    case 'resaleListings':
-      return 'resale listings';
-    case 'resaleNotifications':
-      return 'resale notifications';
   }
 }
 

@@ -8,10 +8,6 @@ import {
   type TicketStatus as SharedTicketStatus,
 } from '@shared/domain/ticket-status';
 import {
-  RESALE_LISTING_STATUSES,
-  type ResaleListingStatus as SharedResaleListingStatus,
-} from '@shared/domain/resale-listing-status';
-import {
   TICKET_TRANSFER_STATUSES,
   type TicketTransferStatus as SharedTicketTransferStatus,
 } from '@shared/domain/ticket-transfer-status';
@@ -19,8 +15,20 @@ import type {AssertEqual} from '../type_utils';
 
 export type {TicketTier} from '@shared/domain/ticket-tier';
 export type {TicketStatus} from '@shared/domain/ticket-status';
-export type {ResaleListingStatus} from '@shared/domain/resale-listing-status';
 export type {TicketTransferStatus} from '@shared/domain/ticket-transfer-status';
+
+/**
+ * Resale listing states, kept as a historical validator shape so old
+ * `resale_listings` rows still read-validate. No production code writes them.
+ */
+export const RESALE_LISTING_STATUSES = [
+  'listed',
+  'pending',
+  'completed',
+  'cancelled',
+] as const;
+export type ResaleListingStatus = (typeof RESALE_LISTING_STATUSES)[number];
+
 export type TicketOrderKind = 'primary' | 'resale';
 export type TicketOrderState = 'open' | 'completed' | 'released';
 export type TicketOrderReleaseReason =
@@ -141,9 +149,9 @@ export const resaleListingStatusValidator = v.union(
   v.literal(RESALE_LISTING_STATUSES[3]),
 );
 
-const _resaleListingStatusValidatorMatchesShared: AssertEqual<
+const _resaleListingStatusValidatorMatchesType: AssertEqual<
   Infer<typeof resaleListingStatusValidator>,
-  SharedResaleListingStatus
+  ResaleListingStatus
 > = true;
 
 export const ticketTransferStatusValidator = v.union(

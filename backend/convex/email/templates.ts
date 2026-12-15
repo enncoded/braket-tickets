@@ -331,38 +331,6 @@ export function purchasedTicketTemplate(
   };
 }
 
-export function resaleAvailableTemplate(
-  event: {title: string; date: string; endDate?: string; location?: string},
-  eventId: string,
-): {subject: string; html: string} {
-  const safeTitle = escapeHtml(event.title);
-  const safeLocation = event.location ? escapeHtml(event.location) : '';
-  const dateStr = formatEventDateTime(event);
-  const siteUrl = resolveSiteUrl();
-  const eventUrl = `${siteUrl}/events/${eventId}`;
-
-  const content = `
-      <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
-          Resale ticket available
-      </h2>
-      <p style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
-          Heads up~ someone just listed a resale ticket for ${safeTitle}. If you're still looking, take a peek before it disappears. (•̀ᴗ•́ )و
-      </p>
-      <div style="margin: 24px 0; padding: 20px 0; border-top: 1px solid ${baseStyles.border}; border-bottom: 1px solid ${baseStyles.border};">
-          <p style="margin: 0 0 8px 0; font-size: 11px; color: ${baseStyles.textDim}; font-family: 'Space Mono', 'Courier New', monospace; text-transform: uppercase; letter-spacing: 1.5px;">EVENT DETAILS</p>
-          <p style="margin: 0 0 4px 0; font-size: 18px; font-weight: 600; color: ${baseStyles.accentPink};">${safeTitle}</p>
-          <p style="margin: 0 0 4px 0; font-size: 16px; color: ${baseStyles.textLight};">${escapeHtml(dateStr)}</p>
-          ${safeLocation ? `<p style="margin: 0; font-size: 16px; color: ${baseStyles.textMuted};">${safeLocation}</p>` : ''}
-      </div>
-      ${ctaButton(eventUrl, 'View Resale Tickets')}
-  `;
-
-  return {
-    subject: `Resale ticket available for ${safeTitle}`,
-    html: wrapEmail(content, `Resale ticket available for ${safeTitle}`),
-  };
-}
-
 function escapeAndFormatMultiline(text: string): string {
   return escapeHtml(text).replace(/\n/g, '<br />');
 }
@@ -410,10 +378,7 @@ export function transferredTicketTemplate(
 
   return {
     subject: `Your ticket for ${event.title}`,
-    html: wrapEmail(
-      content,
-      `You have received a ticket to ${event.title}.`,
-    ),
+    html: wrapEmail(content, `You have received a ticket to ${event.title}.`),
   };
 }
 

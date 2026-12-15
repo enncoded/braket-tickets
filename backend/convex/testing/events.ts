@@ -33,8 +33,6 @@ const seedEventArgsValidator = {
   slidingScaleEnabled: v.optional(v.boolean()),
   slidingScaleMin: v.optional(v.number()),
   slidingScaleMax: v.optional(v.number()),
-  resaleEnabled: v.optional(v.boolean()),
-  resaleFeePct: v.optional(v.number()),
   soldCount: v.optional(v.number()),
   poster: v.optional(v.string()),
   paidOutAt: v.optional(v.number()),
@@ -53,7 +51,6 @@ function applySeedEventDefaults(
     slidingScaleEnabled: args.slidingScaleEnabled ?? false,
     slidingScaleMin: args.slidingScaleMin ?? 0,
     slidingScaleMax: args.slidingScaleMax ?? 0,
-    resaleEnabled: args.resaleEnabled ?? false,
   };
 }
 
@@ -92,8 +89,6 @@ interface InsertSeedEventArgs {
   slidingScaleEnabled?: boolean;
   slidingScaleMin?: number;
   slidingScaleMax?: number;
-  resaleEnabled?: boolean;
-  resaleFeePct?: number;
   paidOutAt?: number;
 }
 
@@ -172,8 +167,6 @@ export async function insertSeedEvent(
   const eventId = await ctx.db.insert('events', {
     ...fields,
     ticketSalesStatus: args.ticketSalesStatus ?? 'active',
-    resaleEnabled: args.resaleEnabled,
-    resaleFeePct: args.resaleFeePct,
     paidOutAt: args.paidOutAt,
   });
   const inventoryId = await ctx.db.insert('event_inventory', {

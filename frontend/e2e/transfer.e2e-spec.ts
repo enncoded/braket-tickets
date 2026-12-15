@@ -28,9 +28,7 @@ test.describe('Ticket Transfer', () => {
     page,
     convexHelper,
   }) => {
-    const fixture = await seedTransferFixture(convexHelper, {
-      resaleEnabled: true,
-    });
+    const fixture = await seedTransferFixture(convexHelper);
 
     await signInUser(page, fixture.senderEmail, fixture.senderPassword);
     await page.goto('/tickets');
@@ -40,9 +38,6 @@ test.describe('Ticket Transfer', () => {
     );
     const card = await waitForTicketCard(ticketsHarness, fixture.eventTitle);
 
-    await expect
-      .poll(() => card.hasListForResaleButton(), {timeout: 10000})
-      .toBe(true);
     await expect
       .poll(() => card.hasTransferButton(), {timeout: 10000})
       .toBe(true);
@@ -113,18 +108,13 @@ test.describe('Ticket Transfer', () => {
     await expect
       .poll(() => recipientCard.hasTransferButton(), {timeout: 10000})
       .toBe(true);
-    await expect
-      .poll(() => recipientCard.hasListForResaleButton(), {timeout: 10000})
-      .toBe(false);
   });
 
   test('scenario 2: cancel leaves the ticket and the panel untouched', async ({
     page,
     convexHelper,
   }) => {
-    const fixture = await seedTransferFixture(convexHelper, {
-      resaleEnabled: true,
-    });
+    const fixture = await seedTransferFixture(convexHelper);
 
     await signInUser(page, fixture.senderEmail, fixture.senderPassword);
     await page.goto('/tickets');
@@ -170,9 +160,6 @@ test.describe('Ticket Transfer', () => {
     await expect
       .poll(() => card.hasTransferButton(), {timeout: 10000})
       .toBe(true);
-    await expect
-      .poll(() => card.hasListForResaleButton(), {timeout: 10000})
-      .toBe(true);
 
     // The recipient still has nothing.
     await signInUser(page, fixture.recipientEmail, fixture.recipientPassword);
@@ -186,9 +173,7 @@ test.describe('Ticket Transfer', () => {
         async () => {
           if (await recipientTickets.hasLoadingSkeletons()) return 'loading';
           if (
-            await recipientTickets.getTicketCardByEventTitle(
-              fixture.eventTitle,
-            )
+            await recipientTickets.getTicketCardByEventTitle(fixture.eventTitle)
           ) {
             return 'card';
           }
@@ -285,13 +270,11 @@ test.describe('Ticket Transfer', () => {
       .toContain('Successfully checked in');
   });
 
-  test('scenario 4: the recipient can transfer onward but has no resale', async ({
+  test('scenario 4: the recipient can transfer onward', async ({
     page,
     convexHelper,
   }) => {
-    const fixture = await seedTransferFixture(convexHelper, {
-      resaleEnabled: true,
-    });
+    const fixture = await seedTransferFixture(convexHelper);
     const onwardEmail = `transfer-onward-${Date.now()}@test.com`;
     const onwardPassword = 'OnwardPass123!';
     const onwardName = `Transfer Onward ${Date.now()}`;
@@ -324,11 +307,6 @@ test.describe('Ticket Transfer', () => {
     await expect
       .poll(() => firstRecipientCard.hasTransferButton(), {timeout: 10000})
       .toBe(true);
-    await expect
-      .poll(() => firstRecipientCard.hasListForResaleButton(), {
-        timeout: 10000,
-      })
-      .toBe(false);
 
     await confirmTransfer(
       firstRecipientTickets,
@@ -357,10 +335,7 @@ test.describe('Ticket Transfer', () => {
 
     await signInUser(page, onwardEmail, onwardPassword);
     await page.goto('/tickets');
-    const onwardTickets = await getHarnessWhenVisible(
-      page,
-      ZardTicketsHarness,
-    );
+    const onwardTickets = await getHarnessWhenVisible(page, ZardTicketsHarness);
     const onwardCard = await waitForTicketCard(
       onwardTickets,
       fixture.eventTitle,
@@ -368,9 +343,6 @@ test.describe('Ticket Transfer', () => {
     await expect
       .poll(() => onwardCard.hasTransferButton(), {timeout: 10000})
       .toBe(true);
-    await expect
-      .poll(() => onwardCard.hasListForResaleButton(), {timeout: 10000})
-      .toBe(false);
   });
 
   test('scenario 5: sender completion email and recipient ticket email', async ({
@@ -394,9 +366,7 @@ test.describe('Ticket Transfer', () => {
     const emailHarness = new EmailHarness(page, convexHelper);
     await emailHarness.navigateToLatestEmail(
       fixture.senderEmail,
-      new RegExp(
-        `^Ticket transferred for ${escapeRegex(fixture.eventTitle)}$`,
-      ),
+      new RegExp(`^Ticket transferred for ${escapeRegex(fixture.eventTitle)}$`),
     );
     await emailHarness.expectText('Transfer complete');
     await emailHarness.expectText(fixture.recipientEmail);
@@ -432,7 +402,6 @@ interface TransferFixture {
 
 async function seedTransferFixture(
   convexHelper: ConvexHelper,
-  options: {resaleEnabled?: boolean} = {},
 ): Promise<TransferFixture> {
   const stamp = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
   const senderEmail = `transfer-sender-${stamp}@test.com`;
@@ -473,7 +442,6 @@ async function seedTransferFixture(
     visibility: 'public',
     organizerId,
     maxTicketsPerUser: 4,
-    resaleEnabled: options.resaleEnabled ?? false,
   });
 
   const ticketId = await convexHelper.mutation(api.testing.tickets.seedTicket, {

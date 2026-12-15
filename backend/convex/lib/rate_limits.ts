@@ -20,7 +20,6 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
     period: MINUTE,
     capacity: 2,
   },
-  orderOpenResale: {kind: 'token bucket', rate: 2, period: MINUTE, capacity: 2},
   orderClaimFreeTicket: {
     kind: 'token bucket',
     rate: 2,
@@ -166,14 +165,6 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // Application submission: 3 per user per hour.
   // Prevents admin email spam via rapid application submissions.
   submitApplication: {kind: 'fixed window', rate: 3, period: HOUR},
-
-  // Resale notification subscription: 10 per user per minute.
-  // Prevents table write amplification.
-  subscribeResaleNotifications: {
-    kind: 'fixed window',
-    rate: 10,
-    period: MINUTE,
-  },
 
   // Roster export: 10 per user per event per hour.
   // Prevents accidental hammering and limits data exfiltration from a compromised admin token.

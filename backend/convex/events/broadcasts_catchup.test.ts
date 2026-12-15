@@ -35,7 +35,6 @@ async function createEventWithInventory(
   t: TestHarness,
   overrides: Partial<{
     totalTickets: number;
-    resaleEnabled: boolean;
     supporterDefaultPrice: number;
   }> = {},
 ): Promise<{eventId: Id<'events'>; organizerId: Id<'organizers'>}> {
@@ -51,7 +50,6 @@ async function createEventWithInventory(
     date: '2030-12-15',
     visibility: 'public',
     ticketSalesStatus: 'active',
-    resaleEnabled: overrides.resaleEnabled,
     supporterDefaultPrice: overrides.supporterDefaultPrice,
     organizerId,
   });
@@ -178,58 +176,6 @@ describe('broadcast catch-up for late audience joins', () => {
     const rows = await getDeliveryRows(t, eventId, 'repeat-holder@example.com');
     expect(rows).toHaveLength(1);
     expect(rows[0].origin).toBe('send');
-  });
-
-  it('delivers a missed broadcast to a resale buyer after settlement', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin', 'admin@braket.gay');
-    const sellerId = await createUser(t, 'Seller', 'resale-seller@example.com');
-    const buyerId = await createUser(t, 'Buyer', 'resale-buyer@example.com');
-    const {eventId} = await createEventWithInventory(t, {
-      totalTickets: 1,
-      resaleEnabled: true,
-      supporterDefaultPrice: 5000,
-    });
-
-    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
-      userId: sellerId,
-      eventId,
-      status: 'valid',
-      tier: 'supporter',
-      trustSource: 'open_access',
-    });
-    await t.mutation(api.testing.resale.seedResaleListing, {
-      ticketId,
-      eventId,
-      sellerId,
-      status: 'listed',
-    });
-
-    await sendBroadcastAs(t, adminId, eventId, 'Resale Era Update');
-    await finishAllScheduledFunctions(t);
-
-    const order = await t
-      .withIdentity({subject: buyerId})
-      .mutation(api.orders.core.openResale, {
-        eventId,
-        tier: 'supporter',
-        totalAmount: 5000,
-      });
-    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
-      orderId: order.orderId,
-      stripePaymentIntentId: 'pi_catchup_resale',
-      stripeChargeId: 'ch_catchup_resale',
-      note: 'broadcast_catchup_test',
-    });
-    await finishAllScheduledFunctions(t);
-
-    const captured = await getCapturedEmails(t, 'resale-buyer@example.com');
-    expect(captured).toHaveLength(1);
-    expect(captured[0].subject).toBe('Resale Era Update');
-
-    const rows = await getDeliveryRows(t, eventId, 'resale-buyer@example.com');
-    expect(rows).toHaveLength(1);
-    expect(rows[0].origin).toBe('catchup');
   });
 
   it('delivers a missed broadcast to a guest added after the send', async () => {

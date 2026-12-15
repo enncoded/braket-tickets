@@ -7,12 +7,6 @@ import {
   loadManagementDatasetWithinLimit,
   runManagementDatasetLoaders,
 } from '../../lib/management_limits';
-import {
-  isCancelledResaleListingStatus,
-  isCompletedResaleListingStatus,
-  isListedResaleListingStatus,
-  isPendingResaleListingStatus,
-} from '../../lib/resale_listing_transitions';
 import type {
   ManagementPurchases,
   ManagementResaleData,
@@ -391,110 +385,29 @@ export async function buildManagementPurchases(
   };
 }
 
+/**
+ * Historical admin resale surface. The resale subsystem is deleted, so this
+ * returns an empty shape for one release while the frontend still calls it;
+ * the next frontend release drops the tab and this function.
+ */
 export async function buildManagementResale(
   ctx: QueryCtx,
   args: ManagementAuthArgs,
 ): Promise<ManagementResaleData> {
   const {event} = await loadAndRequireManageEvent(ctx, args);
-
-  // Both datasets participate in the cap contract; aggregation surfaces both
-  // offenders in one response when an event has simultaneously exceeded the
-  // listing and notification limits.
-  const {resaleListingsRaw, resaleNotifications} =
-    await runManagementDatasetLoaders({
-      resaleListingsRaw: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'resaleListings',
-          load: (limit) =>
-            ctx.db
-              .query('resale_listings')
-              .withIndex('by_event_status', (q) =>
-                q.eq('eventId', args.eventId),
-              )
-              .take(limit),
-        }),
-      resaleNotifications: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'resaleNotifications',
-          load: (limit) =>
-            ctx.db
-              .query('resale_notifications')
-              .withIndex('by_event', (q) => q.eq('eventId', args.eventId))
-              .take(limit),
-        }),
-    });
-
-  const resaleUserIds = new Set(
-    resaleListingsRaw.map((listing) => listing.sellerId),
-  );
-  for (const listing of resaleListingsRaw) {
-    if (listing.buyerId) resaleUserIds.add(listing.buyerId);
-  }
-  const resaleUserMap = await batchGetUsers(ctx, resaleUserIds);
-
-  const resaleListings = resaleListingsRaw.map((listing) => {
-    const seller = resaleUserMap.get(listing.sellerId);
-    const buyer = listing.buyerId
-      ? resaleUserMap.get(listing.buyerId)
-      : undefined;
-
-    return {
-      _id: listing._id,
-      _creationTime: listing._creationTime,
-      ticketId: listing.ticketId,
-      eventId: listing.eventId,
-      sellerId: listing.sellerId,
-      sellerName: seller?.name || seller?.email || 'Unknown',
-      sellerEmail: seller?.email ?? undefined,
-      status: listing.status,
-      buyerId: listing.buyerId,
-      buyerName: buyer ? buyer.name || buyer.email || 'Unknown' : undefined,
-      completedAt: listing.completedAt,
-      cancelledAt: listing.cancelledAt,
-      resaleFeeCents: listing.resaleFeeCents,
-      sellerRefundAmountCents: listing.sellerRefundAmountCents,
-      lostProcessingFeeCents: listing.lostProcessingFeeCents,
-      sellerRefundState: listing.sellerRefundState,
-      sellerRefundAttempts: listing.sellerRefundAttempts,
-      sellerRefundCompletedAt: listing.sellerRefundCompletedAt,
-      sellerRefundFailedAt: listing.sellerRefundFailedAt,
-      sellerRefundNextRetryAt: listing.sellerRefundNextRetryAt,
-      sellerRefundLastError: listing.sellerRefundLastError,
-    };
-  });
-
-  const completedListings = resaleListingsRaw.filter((listing) =>
-    isCompletedResaleListingStatus(listing.status),
-  );
-
   return {
     event: toEventDocShape(event),
     resaleMetrics: {
-      totalListings: resaleListingsRaw.length,
-      activeListings: resaleListingsRaw.filter((listing) =>
-        isListedResaleListingStatus(listing.status),
-      ).length,
-      pendingListings: resaleListingsRaw.filter((listing) =>
-        isPendingResaleListingStatus(listing.status),
-      ).length,
-      completedResales: completedListings.length,
-      cancelledListings: resaleListingsRaw.filter((listing) =>
-        isCancelledResaleListingStatus(listing.status),
-      ).length,
-      totalRefundedToSellersCents: completedListings.reduce(
-        (sum, listing) => sum + (listing.sellerRefundAmountCents ?? 0),
-        0,
-      ),
-      totalResaleFeesCents: completedListings.reduce(
-        (sum, listing) => sum + (listing.resaleFeeCents ?? 0),
-        0,
-      ),
-      totalLostProcessingFeesCents: completedListings.reduce(
-        (sum, listing) => sum + (listing.lostProcessingFeeCents ?? 0),
-        0,
-      ),
-      notificationSubscribers: resaleNotifications.length,
+      totalListings: 0,
+      activeListings: 0,
+      pendingListings: 0,
+      completedResales: 0,
+      cancelledListings: 0,
+      totalRefundedToSellersCents: 0,
+      totalResaleFeesCents: 0,
+      totalLostProcessingFeesCents: 0,
+      notificationSubscribers: 0,
     },
-    resaleListings,
+    resaleListings: [],
   };
 }

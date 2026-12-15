@@ -496,10 +496,7 @@ export async function startTicketOrderCheckoutSessionImpl(
     kind: order.kind,
     eventId: order.eventId,
   };
-  const ticketDescription =
-    order.kind === 'resale'
-      ? `${order.tier} resale ticket`
-      : `${order.tier} ticket`;
+  const ticketDescription = `${order.tier} ticket`;
 
   const sessionResult = await withRetry(
     async () => {

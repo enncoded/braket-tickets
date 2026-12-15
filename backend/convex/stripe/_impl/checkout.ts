@@ -34,7 +34,7 @@ type CheckoutSessionCreateParams = NonNullable<
 export interface SharedCheckoutMetadata extends Record<string, string> {
   /** Our internal `ticket_orders._id`. */
   orderId: string;
-  /** `'primary'` or `'resale'`. */
+  /** Ticket-order kind (`'primary'`; `'resale'` only on historical rows). */
   kind: string;
   /** Our internal `events._id`. */
   eventId: string;
@@ -337,7 +337,11 @@ export async function createPlatformCheckoutSession(
   };
 
   const session = await stripe.checkout.sessions.create(sessionParams, {
-    idempotencyKey: buildCheckoutIdempotencyKey(args.orderId, sessionParams, {}),
+    idempotencyKey: buildCheckoutIdempotencyKey(
+      args.orderId,
+      sessionParams,
+      {},
+    ),
   });
 
   return toStripeSessionResult(session);
