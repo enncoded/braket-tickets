@@ -107,28 +107,21 @@ export class PaymentService {
 
   /**
    * Transfer a ticket immediately. Backend validation (ownership, ticket state,
-   * recipient eligibility, refund claim) happens inside this one mutation.
+   * recipient eligibility) happens inside this one mutation.
    */
   async confirmTransfer(
     ticketId: Id<'tickets'>,
     recipientEmail: string,
   ): Promise<Id<'ticket_transfers'>> {
     try {
-      return await this.convex.mutation(
-        api.tickets.transfers.confirmTransfer,
-        {ticketId, recipientEmail},
-      );
+      return await this.convex.mutation(api.tickets.transfers.confirmTransfer, {
+        ticketId,
+        recipientEmail,
+      });
     } catch (error: unknown) {
       logger.error('[confirmTransfer] Failed', {ticketId}, error);
       throw error;
     }
-  }
-
-  async refundTicket(ticketId: string): Promise<boolean> {
-    const result = await this.convex.action(api.payments.refunds.refundTicket, {
-      ticketId: ticketId as Id<'tickets'>,
-    });
-    return result.success;
   }
 
   async claimFreeTicket(

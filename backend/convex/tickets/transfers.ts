@@ -1,11 +1,7 @@
 import {v} from 'convex/values';
 import {internal} from '../_generated/api';
 import type {Doc, Id} from '../_generated/dataModel';
-import {
-  internalQuery,
-  mutation,
-  type MutationCtx,
-} from '../_generated/server';
+import {internalQuery, mutation, type MutationCtx} from '../_generated/server';
 import {lookupUserByNormalizedEmail, requireUser} from '../lib/auth_identity';
 import {canPurchaseEventForUser, loadEventOrThrow} from '../lib/access';
 import {hasEventEnded} from '../lib/timezone';
@@ -129,10 +125,7 @@ export const confirmTransfer = mutation({
 
     // A refund committed to Stripe but not yet applied owns this ticket. The
     // transfer refuses rather than moving a seat whose money is in flight.
-    if (ticket.refundInProgressAt !== undefined) {
-      throwConflict('This ticket is being refunded');
-    }
-
+    // (No code writes the marker any more; legacy rows may still carry it.)
     const {user: recipient, collision} = await lookupUserByNormalizedEmail(
       ctx,
       recipientEmail,

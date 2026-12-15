@@ -98,18 +98,6 @@ export function estimateRefundedAmountForTicketCount(args: {
   );
 }
 
-export function calculateRefundableAmountFromTicketCount(args: {
-  totalAmount: number;
-  refundableTicketCount: number;
-  totalTicketCount: number;
-}): number {
-  return estimateRefundedAmountForTicketCount({
-    totalAmount: args.totalAmount,
-    refundedTicketCount: args.refundableTicketCount,
-    totalTicketCount: args.totalTicketCount,
-  });
-}
-
 export function calculateRetainedPlatformFeeCents(
   retainedGrossAmountCents: number,
 ): number {

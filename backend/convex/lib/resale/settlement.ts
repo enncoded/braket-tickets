@@ -1,23 +1,16 @@
 import type {Doc, Id} from '../../_generated/dataModel';
-import type {ActionCtx, MutationCtx} from '../../_generated/server';
-import {internal} from '../../_generated/api';
+import type {MutationCtx} from '../../_generated/server';
 import {isTestEnvironment, isUnitTestRuntime} from '../../lib/environment';
 import {
   ErrorMessages,
-  getAppErrorMessage,
   throwInvalidState,
   throwNotFound,
 } from '../../lib/errors';
 import {logger} from '../../lib/logger';
 import {scheduleBroadcastCatchup} from '../../lib/broadcast_catchup';
 import {enqueueTicketEmailDelivery} from '../../lib/email_delivery_wrapper';
-import {stripePool} from '../../lib/resilience';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {generateTicketScanCode} from '../../lib/ticket_scan_codes';
-import {executeStoredProcessorRefund} from '../payments/refund_processing';
-import {hasRefundClaim} from '../payments/refund_claim';
-import {generateStripeIdempotencyKey} from '../payments/refunds';
-import {appendFinancialEvent} from '../orders/financial_events';
 import {loadOrderFinancial} from '../orders/financial_reporting';
 import {calculateResaleSellerSettlement} from './helpers';
 import {removeBuyerResaleNotificationSubscription} from './notifications';
@@ -25,9 +18,7 @@ import {
   assertValidListingTransition,
   isPendingResaleListingStatus,
   buildCompletionPatch,
-  buildSellerRefundPendingPatch,
   buildSellerRefundResolvedPatch,
-  type SellerRefundListingPatch,
 } from '../../lib/resale_listing_transitions';
 
 type ResaleSettlementMutationCtx = Pick<
@@ -35,266 +26,11 @@ type ResaleSettlementMutationCtx = Pick<
   'db' | 'runMutation' | 'runQuery' | 'scheduler'
 >;
 
-type MarkSellerOrderRefundedArgs = {
-  orderId: Id<'ticket_orders'>;
-  refundedAmountCents: number;
-  lostProcessingFeeCents: number;
-  /**
-   * Required: `appendFinancialEvent` dedups `payment_refunded` rows on
-   * (orderId, stripeRefundId); without it a retried completion would
-   * double-insert the refund.
-   */
-  stripeRefundId: string;
-  processorFeeCents?: number;
-  platformFeeCents?: number;
-  /**
-   * Net impact on the seller's connected-account balance from the refund's
-   * BalanceTransaction. Without it the settlement ledger skips this row and
-   * the payout trust gate reads the account as diverged.
-   */
-  connectedAccountNetCents?: number;
-};
-
-type ProcessSellerRefundArgs = {
-  sellerOrderId: Id<'ticket_orders'>;
-  sellerOrderStripePaymentIntentId?: string;
-  listingId: Id<'resale_listings'>;
-  eventId: Id<'events'>;
-  refundAmountCents: number;
-  lostProcessingFeeCents: number;
-  idempotencyKey: string;
-};
-
-export type SellerRefundResult = {
-  stripeRefundId: string;
-  processorFeeCents?: number;
-  platformFeeCents?: number;
-  connectedAccountNetCents?: number;
-};
-
-export type SellerRefundWorkContext = ProcessSellerRefundArgs & {
-  retryCount: number;
-};
-
-type SellerRefundCompletionArgs = {
-  context: SellerRefundWorkContext;
-  result:
-    | {kind: 'success'; returnValue: SellerRefundResult}
-    | {kind: 'failed'; error: string}
-    | {kind: 'canceled'};
-};
-
 type FinalizeResaleArgs = {
   orderId: Id<'ticket_orders'>;
   /** Injectable wall-clock for deterministic tests / aligned caller timestamps. */
   now?: number;
 };
-
-const SELLER_REFUND_RETRY_BASE_DELAY_MS = 1_000;
-const SELLER_REFUND_RETRY_MAX_DELAY_MS = 60 * 60 * 1000;
-
-function buildSellerRefundActionArgs(
-  context: SellerRefundWorkContext,
-): ProcessSellerRefundArgs {
-  const {retryCount: _retryCount, ...actionArgs} = context;
-  return actionArgs;
-}
-
-function getSellerRefundRetryDelayMs(retryCount: number): number {
-  return Math.min(
-    SELLER_REFUND_RETRY_MAX_DELAY_MS,
-    SELLER_REFUND_RETRY_BASE_DELAY_MS * Math.pow(2, retryCount),
-  );
-}
-
-export async function enqueueSellerRefund(
-  ctx: Pick<MutationCtx, 'runMutation' | 'runQuery'>,
-  context: SellerRefundWorkContext,
-  runAfterMs?: number,
-): Promise<void> {
-  await stripePool.enqueueAction(
-    ctx,
-    internal.resale.listings.processSellerRefund,
-    buildSellerRefundActionArgs(context),
-    {
-      retry: false,
-      onComplete: internal.resale.listings.onSellerRefundComplete,
-      context,
-      ...(runAfterMs === undefined ? {} : {runAfter: runAfterMs}),
-    },
-  );
-}
-
-export async function markSellerOrderRefundedState(
-  ctx: ResaleSettlementMutationCtx,
-  args: MarkSellerOrderRefundedArgs,
-): Promise<null> {
-  const order = await ctx.db.get('ticket_orders', args.orderId);
-  if (!order) throwNotFound('Order');
-
-  if (order.state !== 'completed') {
-    logger.error(
-      'resale',
-      `markSellerOrderRefunded: order ${args.orderId} has state ${order.state}, cannot mark refunded`,
-    );
-    throwInvalidState(ErrorMessages.INVALID_STATE('order cannot be refunded'));
-  }
-
-  // `appendFinancialEvent` dedups on (orderId, stripeRefundId) and lets a
-  // later `charge.refunded` webhook enrich the row in place — the raw insert
-  // this replaces produced rows the payout settlement could never see.
-  // `connectedAccountId` is passed from the already-loaded order so the
-  // helper skips its fallback read.
-  await appendFinancialEvent(ctx.db, {
-    orderId: order._id,
-    eventId: order.eventId,
-    kind: 'payment_refunded',
-    amountCents: args.refundedAmountCents,
-    stripePaymentIntentId: order.stripePaymentIntentId,
-    stripeChargeId: order.stripeChargeId,
-    stripeRefundId: args.stripeRefundId,
-    connectedAccountId: order.connectedAccountId,
-    processorFeeCents: args.processorFeeCents,
-    platformFeeCents: args.platformFeeCents,
-    connectedAccountNetCents: args.connectedAccountNetCents,
-    note: `resale_seller_refund_lost_fee:${args.lostProcessingFeeCents}`,
-  });
-
-  return null;
-}
-
-export async function processSellerRefundState(
-  ctx: ActionCtx,
-  args: ProcessSellerRefundArgs,
-): Promise<SellerRefundResult> {
-  if (!args.sellerOrderStripePaymentIntentId) {
-    logger.error(
-      'resale',
-      `processSellerRefund: order ${args.sellerOrderId} has no Stripe payment intent`,
-    );
-    throwInvalidState(
-      ErrorMessages.INVALID_STATE('seller order cannot be refunded'),
-    );
-  }
-
-  // Seller refunds target the SELLER's original `ticket_orders` row so
-  // the refund lands on the seller's connected account, not the buyer's.
-  // `executeStoredProcessorRefund` resolves the connected account from
-  // that order's snapshotted `connectedAccountId`.
-  const stripeRefund = await executeStoredProcessorRefund(ctx, {
-    stripePaymentIntentId: args.sellerOrderStripePaymentIntentId,
-    stripeIdempotencyKey: args.idempotencyKey,
-    orderId: args.sellerOrderId,
-    amountCents: args.refundAmountCents,
-    reason: 'Resale seller refund',
-    loggerScope: 'resale',
-    failureLogLabel: 'Stripe seller refund failed:',
-    failureMessage: ErrorMessages.SERVER_ERROR,
-  });
-
-  return {
-    stripeRefundId: stripeRefund.refundId,
-    ...(stripeRefund.processorFeeCents !== undefined
-      ? {processorFeeCents: stripeRefund.processorFeeCents}
-      : {}),
-    ...(stripeRefund.platformFeeCents !== undefined
-      ? {platformFeeCents: stripeRefund.platformFeeCents}
-      : {}),
-    ...(stripeRefund.connectedAccountNetCents !== undefined
-      ? {connectedAccountNetCents: stripeRefund.connectedAccountNetCents}
-      : {}),
-  };
-}
-
-export async function handleSellerRefundCompletionState(
-  ctx: ResaleSettlementMutationCtx,
-  args: SellerRefundCompletionArgs,
-): Promise<null> {
-  const listing = await ctx.db.get('resale_listings', args.context.listingId);
-  if (!listing) {
-    logger.error(
-      'resale',
-      `handleSellerRefundCompletion: listing ${args.context.listingId} not found`,
-    );
-    return null;
-  }
-
-  if (listing.sellerRefundState === 'completed') {
-    return null;
-  }
-
-  if ((listing.sellerRefundAttempts ?? 0) !== args.context.retryCount) {
-    return null;
-  }
-
-  if (args.result.kind === 'success') {
-    await markSellerOrderRefundedState(ctx, {
-      orderId: args.context.sellerOrderId,
-      refundedAmountCents: args.context.refundAmountCents,
-      lostProcessingFeeCents: args.context.lostProcessingFeeCents,
-      stripeRefundId: args.result.returnValue.stripeRefundId,
-      processorFeeCents: args.result.returnValue.processorFeeCents,
-      platformFeeCents: args.result.returnValue.platformFeeCents,
-      connectedAccountNetCents:
-        args.result.returnValue.connectedAccountNetCents,
-    });
-
-    await ctx.db.patch('resale_listings', listing._id, {
-      sellerRefundState: 'completed',
-      sellerRefundAttempts: args.context.retryCount + 1,
-      sellerRefundCompletedAt: Date.now(),
-      sellerRefundFailedAt: null,
-      sellerRefundNextRetryAt: null,
-      sellerRefundLastError: null,
-    });
-    return null;
-  }
-
-  const errorMessage =
-    args.result.kind === 'failed'
-      ? args.result.error
-      : 'Seller refund work item was canceled before completion';
-  const delayMs = getSellerRefundRetryDelayMs(args.context.retryCount);
-  const nextRetryAt = Date.now() + delayMs;
-  const nextContext: SellerRefundWorkContext = {
-    ...args.context,
-    retryCount: args.context.retryCount + 1,
-  };
-
-  await ctx.db.patch('resale_listings', listing._id, {
-    sellerRefundState: 'retrying',
-    sellerRefundAttempts: args.context.retryCount + 1,
-    sellerRefundFailedAt: Date.now(),
-    sellerRefundNextRetryAt: nextRetryAt,
-    sellerRefundLastError: errorMessage,
-  });
-
-  logger.error(
-    'resale',
-    `Seller refund failed for listing ${listing._id}; re-enqueueing in ${delayMs}ms`,
-    errorMessage,
-  );
-
-  try {
-    await enqueueSellerRefund(ctx, nextContext, delayMs);
-  } catch (error) {
-    const enqueueError = getAppErrorMessage(error) ?? String(error);
-    const combinedError = `${errorMessage} Retry enqueue failed: ${enqueueError}`;
-
-    await ctx.db.patch('resale_listings', listing._id, {
-      sellerRefundState: 'failed',
-      sellerRefundNextRetryAt: null,
-      sellerRefundLastError: combinedError,
-    });
-
-    logger.error(
-      'resale',
-      `Seller refund retry enqueue failed for listing ${listing._id}`,
-      enqueueError,
-    );
-  }
-  return null;
-}
 
 async function enqueueTicketDeliveryEmail(
   ctx: ResaleSettlementMutationCtx,
@@ -356,43 +92,10 @@ export type DeriveSettlementInput = {
   sellerFinancial: Awaited<ReturnType<typeof loadOrderFinancial>>;
 };
 
-/**
- * Seller-refund context whose `stripePaymentIntentId` is narrowed from
- * `string | undefined` on `Doc<'ticket_orders'>` down to a concrete
- * `string`. Only produced inside the `queued` branch of `RefundDecision`,
- * so the enqueue site does not re-check presence.
- */
-export type EnqueueableSellerRefundContext = {
-  sellerOrderId: Id<'ticket_orders'>;
-  sellerOrderStripePaymentIntentId: string;
-};
-
-/**
- * Discriminated outcome of the seller-refund classification step.
- *
- * - `none`: no recoverable payment to refund against — complimentary /
- *   imported seat, or a seller order not in `'completed'` state with no
- *   refund amount owed. Nothing to enqueue; the listing flips to a
- *   terminal refund state in the same mutation.
- * - `immediate`: seller order is refundable but no refund is owed
- *   (e.g. 100% resale fee). Same in-mutation resolution, no workpool
- *   entry needed.
- * - `queued`: Stripe refund must be queued. Context carries the narrowed
- *   PI so the enqueue site does not re-check presence.
- */
-export type RefundDecision =
-  | {kind: 'none'}
-  | {kind: 'immediate'}
-  | {
-      kind: 'queued';
-      refundContext: EnqueueableSellerRefundContext;
-    };
-
 export type ResaleSettlement = {
   resaleFeeCents: number;
   sellerRefundAmount: number;
   lostProcessingFeeCents: number;
-  refund: RefundDecision;
 };
 
 /**
@@ -450,15 +153,6 @@ async function preflightResaleFinalization(
       ErrorMessages.INVALID_STATE('seller ticket is not transferable'),
     );
   }
-  // A refund claim owns this ticket until it is released or applied. Settling
-  // the resale listing now would hand the seat to the buyer while the admin
-  // refund is still in flight, and the refund would later settle against a
-  // ticket resale already took. Fail closed; the listing is not settled.
-  if (hasRefundClaim(sellerTicket)) {
-    throwInvalidState(
-      ErrorMessages.INVALID_STATE('seller ticket is being refunded'),
-    );
-  }
   if (order.tier !== sellerTicket.tier) {
     logger.error(
       'resale',
@@ -494,13 +188,9 @@ async function preflightResaleFinalization(
 }
 
 /**
- * Derives settlement fee math and classifies the seller-refund decision
- * into a single `RefundDecision` discriminated variant.
- *
- * Not pure: throws `ConvexError` (and writes a `logger.error`) when the
- * settlement owes the seller money but the original seller order cannot
- * be refunded. That condition is a hard stop, not a silent skip — failing
- * quietly would lose money we owe the seller.
+ * Derives settlement fee math. The app no longer moves money for a resale
+ * settlement: any amount owed to the seller is paid outside the platform by
+ * the organizer, so this is bookkeeping for reporting only.
  *
  * @internal Exported for unit tests only. Production callers should go
  * through `finalizeResaleState`.
@@ -508,7 +198,7 @@ async function preflightResaleFinalization(
 export function deriveResaleSettlement(
   pre: DeriveSettlementInput,
 ): ResaleSettlement {
-  const {sellerOrder, sellerFinancial, event, sellerTicket} = pre;
+  const {sellerOrder, sellerFinancial, event} = pre;
   const {resaleFeeCents, sellerRefundAmount, lostProcessingFeeCents} =
     calculateResaleSellerSettlement(
       sellerOrder,
@@ -516,66 +206,7 @@ export function deriveResaleSettlement(
       event.resaleFeePct,
     );
 
-  // `loadOrderFinancial` already returns null unless the seller order is
-  // completed with a recorded payment event, so `sellerFinancial !== null`
-  // is the single eligibility gate. `sellerOrder !== null` follows from it
-  // (financial can't exist without the order) but is required here for the
-  // type narrow.
-  const isRefundable = sellerFinancial !== null && sellerOrder !== null;
-  const needsSellerRefund = sellerRefundAmount > 0;
-
-  if (needsSellerRefund && !isRefundable) {
-    logger.error(
-      'resale',
-      `finalizeResale: seller order ${sellerTicket.orderId ?? 'missing'} is unavailable or not refundable`,
-    );
-    throwInvalidState(
-      ErrorMessages.INVALID_STATE('seller order is not in a refundable state'),
-    );
-  }
-
-  if (!isRefundable) {
-    return {
-      resaleFeeCents,
-      sellerRefundAmount,
-      lostProcessingFeeCents,
-      refund: {kind: 'none'},
-    };
-  }
-
-  if (!needsSellerRefund) {
-    return {
-      resaleFeeCents,
-      sellerRefundAmount,
-      lostProcessingFeeCents,
-      refund: {kind: 'immediate'},
-    };
-  }
-
-  if (!sellerOrder.stripePaymentIntentId) {
-    logger.error(
-      'resale',
-      `finalizeResale: seller order ${sellerOrder._id} has no supported refund processor`,
-    );
-    throwInvalidState(
-      ErrorMessages.INVALID_STATE(
-        'seller order refund provider is unsupported',
-      ),
-    );
-  }
-
-  return {
-    resaleFeeCents,
-    sellerRefundAmount,
-    lostProcessingFeeCents,
-    refund: {
-      kind: 'queued',
-      refundContext: {
-        sellerOrderId: sellerOrder._id,
-        sellerOrderStripePaymentIntentId: sellerOrder.stripePaymentIntentId,
-      },
-    },
-  };
+  return {resaleFeeCents, sellerRefundAmount, lostProcessingFeeCents};
 }
 
 /**
@@ -585,11 +216,9 @@ export function deriveResaleSettlement(
  * seat at the original sale. Two-write pattern on buyer ticket is required
  * by `buildTicketRosterProjection` (needs real ticket id).
  *
- * Refunding the seller ticket clears any refund-claim marker in the same
- * write. The preflight refuses a claimed ticket, so production normally never
- * reaches this with a marker set; clearing here is the invariant that a
- * refunded ticket can never carry a stale claim (for example a marker written
- * by an interleaving path or an older build).
+ * Refunding the seller ticket clears any legacy refund-claim marker in the
+ * same write; no code writes those markers any more, but old rows may still
+ * carry one.
  *
  * @internal Exported for unit tests only. Production callers go through
  * `finalizeResaleState`.
@@ -653,90 +282,16 @@ export async function applyResaleTicketTransfer(
 }
 
 /**
- * Pure: derives the listing-level seller-refund patch that accompanies the
- * canonical completion patch. Mirrors the `RefundDecision` variant:
- *
- *  - `none` / `immediate`: resolved in-transaction. Returns the resolved
- *    patch so the listing flips out of `sellerRefundState: 'pending'`
- *    (which `buildCompletionPatch` bakes in as a default) in the same
- *    mutation. Leaving `none` as an empty overlay would strand the
- *    listing on `'pending'` forever, since no workpool entry is ever
- *    enqueued to flip it.
- *  - `queued`: leaves `sellerRefundState: 'pending'` (from the completion
- *    patch default) and zeroes the attempt counters so the workpool's
- *    onComplete handler can gate on `retryCount === sellerRefundAttempts`.
+ * Completes the listing FSM and records the seller-refund bookkeeping. No
+ * Stripe refund is issued: the seller refund amount is recorded for reporting
+ * and any money owed changes hands outside the app.
  */
-function deriveSellerRefundPatch(
-  settlement: ResaleSettlement,
-  completedAt: number,
-): SellerRefundListingPatch {
-  switch (settlement.refund.kind) {
-    case 'none':
-    case 'immediate':
-      return buildSellerRefundResolvedPatch({now: completedAt});
-    case 'queued':
-      return buildSellerRefundPendingPatch();
-  }
-}
-
-/**
- * Side-effecting: enqueues the Stripe seller refund action when the
- * classification decided one is needed. No-op for `none` and `immediate`.
- *
- * Split from `deriveSellerRefundPatch` so callers can await only the
- * branch that actually does I/O; every non-`queued` call site stays sync.
- */
-async function enqueueSellerRefundIfNeeded(
-  ctx: ResaleSettlementMutationCtx,
-  settlement: ResaleSettlement,
-  listingId: Id<'resale_listings'>,
-  eventId: Id<'events'>,
-): Promise<void> {
-  if (settlement.refund.kind !== 'queued') return;
-
-  const {refundContext} = settlement.refund;
-  const workContext: SellerRefundWorkContext = {
-    sellerOrderId: refundContext.sellerOrderId,
-    sellerOrderStripePaymentIntentId:
-      refundContext.sellerOrderStripePaymentIntentId,
-    listingId,
-    eventId,
-    refundAmountCents: settlement.sellerRefundAmount,
-    lostProcessingFeeCents: settlement.lostProcessingFeeCents,
-    idempotencyKey: generateStripeIdempotencyKey(
-      refundContext.sellerOrderId,
-      'rsrfd',
-      listingId,
-    ),
-    retryCount: 0,
-  };
-  await enqueueSellerRefund(ctx, workContext);
-}
-
-/**
- * Completes the listing FSM and layers the seller-refund overlay on top
- * of the canonical completion patch. Kept as one step because the
- * listing record is the single source of truth for both settlement
- * amounts and refund state.
- *
- * Enqueue runs before the listing patch so a failing enqueue rolls back
- * the whole mutation (Convex transactional guarantee) rather than
- * leaving a `'completed'` listing with no workpool entry to follow up.
- */
-async function applySellerRefundAndCompleteListing(
+async function applyResaleListingCompletion(
   ctx: ResaleSettlementMutationCtx,
   listing: Doc<'resale_listings'>,
   settlement: ResaleSettlement,
   completedAt: number,
 ): Promise<void> {
-  await enqueueSellerRefundIfNeeded(
-    ctx,
-    settlement,
-    listing._id,
-    listing.eventId,
-  );
-  const sellerRefundPatch = deriveSellerRefundPatch(settlement, completedAt);
-
   assertValidListingTransition(listing.status, 'completed');
   await ctx.db.patch('resale_listings', listing._id, {
     ...buildCompletionPatch({
@@ -745,7 +300,7 @@ async function applySellerRefundAndCompleteListing(
       lostProcessingFeeCents: settlement.lostProcessingFeeCents,
       now: completedAt,
     }),
-    ...sellerRefundPatch,
+    ...buildSellerRefundResolvedPatch({now: completedAt}),
   });
 }
 
@@ -774,26 +329,20 @@ async function queueResaleSideEffects(
 /**
  * Ordering contract (do not reorder):
  *  1. preflight — all reads + invariant checks. No writes yet.
- *  2. derive — classify the seller refund (throws on money-owed-but-
- *              -unrefundable). Still no writes.
+ *  2. derive — compute settlement bookkeeping. Still no writes.
  *  3. snap completedAt — one wall-clock read reused by the listing
  *                        completion patch and the resolved-state
  *                        timestamp fields, so those timestamps agree
  *                        within this mutation.
  *  4. apply ticket transfer — seller ticket → buyer ticket.
- *  5. apply listing refund + completion patch (including seller-refund
- *                                              enqueue on the `queued`
- *                                              branch).
+ *  5. apply listing completion patch.
  *  6. queue side effects — email + notification subscription cleanup.
  *
  * Steps 1–3 leave the DB untouched; a throw from any of them is free.
  *
  * Steps 4–6 all run inside the same Convex mutation transaction. A throw
  * from any of them rolls back the entire mutation, including the
- * earlier-in-pipeline writes. The *async actions* that steps 5 and 6
- * schedule (Stripe seller refund on the `queued` branch, ticket-delivery
- * email) execute outside the transaction and may fail independently;
- * the scheduling itself is transactional.
+ * earlier-in-pipeline writes.
  */
 export async function finalizeResaleState(
   ctx: ResaleSettlementMutationCtx,
@@ -804,12 +353,7 @@ export async function finalizeResaleState(
   const completedAt = args.now ?? Date.now();
 
   await applyResaleTicketTransfer(ctx, pre.order, pre.sellerTicket);
-  await applySellerRefundAndCompleteListing(
-    ctx,
-    pre.listing,
-    settlement,
-    completedAt,
-  );
+  await applyResaleListingCompletion(ctx, pre.listing, settlement, completedAt);
   await queueResaleSideEffects(ctx, pre.order);
 
   return null;

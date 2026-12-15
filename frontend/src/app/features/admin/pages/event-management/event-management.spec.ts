@@ -58,9 +58,6 @@ async function fillRichTextBody(
 }
 
 interface AdminEventsServiceMock {
-  refundPayment: Mock;
-  forceRefundAll: Mock;
-  refundTicket: Mock;
   getManagementSummary: Mock;
   getManagementPurchases: Mock;
   getManagementResale: Mock;
@@ -319,9 +316,6 @@ describe('EventManagement', () => {
     };
 
     adminEventsServiceMock = {
-      refundPayment: vi.fn().mockResolvedValue(true),
-      forceRefundAll: vi.fn().mockResolvedValue(true),
-      refundTicket: vi.fn().mockResolvedValue(true),
       getManagementSummary: vi.fn().mockResolvedValue(summaryOf(mockData)),
       getManagementPurchases: vi.fn().mockResolvedValue(purchasesOf(mockData)),
       getManagementResale: vi.fn().mockResolvedValue(resaleOf(mockData)),
@@ -634,143 +628,6 @@ describe('EventManagement', () => {
     expect(await harness.getTabBadgeText('guests')).toBe('0');
   });
 
-  describe('refund actions', () => {
-    it('should open a confirmation dialog before refunding a payment', async () => {
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      await harness.clickRefundPaymentAction(purchaseId);
-
-      expect(alertDialogServiceMock.confirm).toHaveBeenCalledWith(
-        expect.objectContaining({
-          zTitle: 'Refund Payment',
-          zOkText: 'Refund Payment',
-          zOkDestructive: true,
-          zMaskClosable: false,
-        }),
-      );
-    });
-
-    it('should refund a payment after confirmation', async () => {
-      alertDialogServiceMock.confirm.mockImplementation(
-        (config: {zOnOk?: (() => void | Promise<void>) | undefined}) => {
-          void config.zOnOk?.();
-        },
-      );
-
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      await harness.clickRefundPaymentAction(purchaseId);
-      await fixture.whenStable();
-
-      expect(adminEventsServiceMock.refundPayment).toHaveBeenCalledWith(
-        purchaseId,
-      );
-    });
-
-    it('should render a force refund all action for paid purchases', async () => {
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      expect(await harness.hasForceRefundAllAction(purchaseId)).toBe(true);
-    });
-
-    it('should give repeated purchase refund actions row-specific accessible names', async () => {
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      expect(await harness.getRefundPaymentActionAriaLabel(purchaseId)).toBe(
-        'Refund payment for Test User, test@example.com, order ORDER1',
-      );
-      expect(await harness.getForceRefundAllActionAriaLabel(purchaseId)).toBe(
-        'Force refund all tickets for Test User, test@example.com, order ORDER1',
-      );
-    });
-
-    it('should open a confirmation dialog before force refunding all tickets', async () => {
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      await harness.clickForceRefundAllAction(purchaseId);
-
-      expect(alertDialogServiceMock.confirm).toHaveBeenCalledWith(
-        expect.objectContaining({
-          zTitle: 'Force Refund All',
-          zOkText: 'Force Refund All',
-          zOkDestructive: true,
-          zMaskClosable: false,
-        }),
-      );
-    });
-
-    it('should force refund all tickets after confirmation', async () => {
-      alertDialogServiceMock.confirm.mockImplementation(
-        (config: {zOnOk?: (() => void | Promise<void>) | undefined}) => {
-          void config.zOnOk?.();
-        },
-      );
-
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      await harness.clickForceRefundAllAction(purchaseId);
-      await fixture.whenStable();
-
-      expect(adminEventsServiceMock.forceRefundAll).toHaveBeenCalledWith(
-        purchaseId,
-      );
-    });
-
-    it('should keep force refund all enabled when a partial refund left used tickets behind', async () => {
-      const partiallyRefundedData = structuredClone(mockData);
-      const purchase = partiallyRefundedData.purchases[0];
-      purchase.status = 'refunded';
-      purchase.tickets[0].status = 'refunded';
-      purchase.tickets[1].status = 'used';
-      purchase.refundedAmountCents = 2500;
-
-      await reloadManagementData(partiallyRefundedData);
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      expect(await harness.hasForceRefundAllAction(purchaseId)).toBe(true);
-      expect(await harness.isForceRefundAllActionDisabled(purchaseId)).toBe(
-        false,
-      );
-    });
-
-    it('should confirm force refund all with the remaining refundable balance', async () => {
-      const partiallyRefundedData = structuredClone(mockData);
-      const purchase = partiallyRefundedData.purchases[0];
-      purchase.tickets[0].status = 'refunded';
-      purchase.tickets[1].status = 'used';
-      purchase.refundedAmountCents = 2500;
-
-      await reloadManagementData(partiallyRefundedData);
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      await harness.clickForceRefundAllAction(purchaseId);
-
-      const lastConfirmCall = alertDialogServiceMock.confirm.mock.calls.at(
-        -1,
-      ) as unknown[] | undefined;
-      const confirmOptions = lastConfirmCall?.[0] as
-        | {zDescription?: string}
-        | undefined;
-      expect(confirmOptions?.zDescription).toContain('$25.00');
-    });
-  });
-
   it('should render reminder recipient count in buyers tab', async () => {
     await harness.clickTab('buyers');
     fixture.detectChanges();
@@ -826,95 +683,16 @@ describe('EventManagement', () => {
     expect(await errorHarness.isReminderSendDisabled()).toBe(true);
   });
 
-  describe('single ticket refunds', () => {
-    it('should expand a multi-ticket purchase to show ticket rows', async () => {
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
+  it('should expand a multi-ticket purchase to show ticket rows', async () => {
+    await harness.clickTab('buyers');
+    fixture.detectChanges();
 
-      expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(false);
+    expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(false);
 
-      await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+    await harness.clickPurchaseTicketsToggle(purchaseId);
+    fixture.detectChanges();
 
-      expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(true);
-    });
-
-    it('should call payments.refundTicket when refunding a valid ticket', async () => {
-      alertDialogServiceMock.confirm.mockImplementation(
-        (config: {zOnOk?: (() => void | Promise<void>) | undefined}) => {
-          void config.zOnOk?.();
-        },
-      );
-
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
-
-      await harness.clickTicketRefund('ticket-1');
-      await fixture.whenStable();
-
-      expect(adminEventsServiceMock.refundTicket).toHaveBeenCalledWith(
-        'ticket-1',
-      );
-    });
-
-    it('should show non-refundable ticket status without refund action', async () => {
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
-
-      expect(await harness.getTicketStatusText('ticket-2')).toContain('used');
-      expect(await harness.hasTicketRefundButton('ticket-2')).toBe(false);
-    });
-
-    it('should give repeated ticket refund actions row-specific accessible names', async () => {
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
-
-      expect(await harness.getTicketRefundAriaLabel('ticket-1')).toBe(
-        'Refund ticket 1 for Test User, test@example.com, order ORDER1',
-      );
-    });
-
-    it('should disable same-purchase refund controls while single-ticket refund is in flight', async () => {
-      let resolveRefund: ((value: boolean) => void) | undefined;
-      const pendingRefund = new Promise<boolean>((resolve) => {
-        resolveRefund = resolve;
-      });
-      adminEventsServiceMock.refundTicket.mockReturnValueOnce(pendingRefund);
-
-      alertDialogServiceMock.confirm.mockImplementation(
-        (config: {zOnOk?: (() => void | Promise<void>) | undefined}) => {
-          void config.zOnOk?.();
-        },
-      );
-
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
-
-      await harness.clickTicketRefund('ticket-1');
-      await Promise.resolve();
-      fixture.detectChanges();
-
-      expect(await harness.isTicketRefundDisabled('ticket-1')).toBe(true);
-      expect(await harness.isRefundPaymentActionDisabled(purchaseId)).toBe(
-        true,
-      );
-      expect(await harness.isForceRefundAllActionDisabled(purchaseId)).toBe(
-        true,
-      );
-
-      resolveRefund?.(true);
-      await Promise.resolve();
-      fixture.detectChanges();
-      await fixture.whenStable();
-    });
+    expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(true);
   });
 
   describe('a11y: ARIA tab pattern', () => {

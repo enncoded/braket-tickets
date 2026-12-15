@@ -53,33 +53,12 @@ export class EventManagementBuyersTabHarness extends ComponentHarness {
     return expandedRow !== null;
   }
 
-  async clickTicketRefund(ticketId: string): Promise<void> {
-    const button = await this.locatorFor(
-      `[data-testid="refund-ticket-${ticketId}"]`,
-    )();
-    await button.click();
-  }
-
   async getTicketStatusText(ticketId: string): Promise<string | null> {
     const status = await this.locatorForOptional(
       `[data-testid="ticket-status-${ticketId}"]`,
     )();
     if (!status) return null;
     return (await status.text()).trim();
-  }
-
-  async hasTicketRefundButton(ticketId: string): Promise<boolean> {
-    const button = await this.locatorForOptional(
-      `[data-testid="refund-ticket-${ticketId}"]`,
-    )();
-    return button !== null;
-  }
-
-  async isTicketRefundDisabled(ticketId: string): Promise<boolean> {
-    const button = await this.locatorFor(
-      `[data-testid="refund-ticket-${ticketId}"]`,
-    )();
-    return (await button.getAttribute('disabled')) !== null;
   }
 
   async clickViewTicketAction(purchaseId: string): Promise<void> {
@@ -104,75 +83,6 @@ export class EventManagementBuyersTabHarness extends ComponentHarness {
       );
     }
     return (await buttons[0].getAttribute('disabled')) !== null;
-  }
-
-  private async clickPurchaseAction(
-    testId: 'refund-payment-action' | 'force-refund-all-action',
-    purchaseId: string,
-  ): Promise<void> {
-    const buttons = await this.locatorForAll(
-      `[data-testid="${testId}"][data-purchase-id="${purchaseId}"]`,
-    )();
-    if (buttons.length === 0) {
-      throw new Error(`Purchase action not found: ${testId} for ${purchaseId}`);
-    }
-    await buttons[0].click();
-  }
-
-  async clickRefundPaymentAction(purchaseId: string): Promise<void> {
-    await this.clickPurchaseAction('refund-payment-action', purchaseId);
-  }
-
-  async clickForceRefundAllAction(purchaseId: string): Promise<void> {
-    await this.clickPurchaseAction('force-refund-all-action', purchaseId);
-  }
-
-  async hasForceRefundAllAction(purchaseId: string): Promise<boolean> {
-    const buttons = await this.locatorForAll(
-      `[data-testid="force-refund-all-action"][data-purchase-id="${purchaseId}"]`,
-    )();
-    return buttons.length > 0;
-  }
-
-  async isRefundPaymentActionDisabled(purchaseId: string): Promise<boolean> {
-    const button = await this.locatorFor(
-      `[data-testid="refund-payment-action"][data-purchase-id="${purchaseId}"]`,
-    )();
-    return (await button.getAttribute('disabled')) !== null;
-  }
-
-  async getRefundPaymentActionAriaLabel(
-    purchaseId: string,
-  ): Promise<string | null> {
-    const button = await this.locatorFor(
-      `[data-testid="refund-payment-action"][data-purchase-id="${purchaseId}"]`,
-    )();
-    return button.getAttribute('aria-label');
-  }
-
-  async getForceRefundAllActionAriaLabel(
-    purchaseId: string,
-  ): Promise<string | null> {
-    const button = await this.locatorFor(
-      `[data-testid="force-refund-all-action"][data-purchase-id="${purchaseId}"]`,
-    )();
-    return button.getAttribute('aria-label');
-  }
-
-  async getTicketRefundAriaLabel(ticketId: string): Promise<string | null> {
-    const button = await this.locatorFor(
-      `[data-testid="refund-ticket-${ticketId}"]`,
-    )();
-    return button.getAttribute('aria-label');
-  }
-
-  async isForceRefundAllActionDisabled(purchaseId: string): Promise<boolean> {
-    const button = await this.locatorFor(
-      `[data-testid="force-refund-all-action"][data-purchase-id="${purchaseId}"]`,
-    )();
-    const disabled = await button.getAttribute('disabled');
-    const ariaDisabled = await button.getAttribute('aria-disabled');
-    return disabled !== null || ariaDisabled === 'true';
   }
 
   async getPurchaseStatusText(purchaseId: string): Promise<string | null> {

@@ -2133,38 +2133,6 @@ export declare const api: {
       >;
     };
   };
-  payments: {
-    refunds: {
-      forceRefundAll: FunctionReference<
-        "action",
-        "public",
-        { orderId: Id<"ticket_orders"> },
-        {
-          lostProcessingFee: number;
-          refundedAmount: number;
-          success: boolean;
-          ticketsRefunded: number;
-        }
-      >;
-      refund: FunctionReference<
-        "action",
-        "public",
-        { orderId: Id<"ticket_orders"> },
-        {
-          lostProcessingFee: number;
-          refundedAmount: number;
-          success: boolean;
-          ticketsRefunded: number;
-        }
-      >;
-      refundTicket: FunctionReference<
-        "action",
-        "public",
-        { ticketId: Id<"tickets"> },
-        { lostProcessingFee: number; refundedAmount: number; success: boolean }
-      >;
-    };
-  };
   resale: {
     listings: {
       cancelResaleListing: FunctionReference<
@@ -3150,15 +3118,6 @@ export declare const api: {
         "public",
         { eventId: Id<"events">; userId: Id<"users"> },
         Id<"tickets">
-      >;
-      setTicketStatusForTest: FunctionReference<
-        "mutation",
-        "public",
-        {
-          status: "valid" | "used" | "refunded" | "expired";
-          ticketId: Id<"tickets">;
-        },
-        null
       >;
     };
     tickets_node: {
@@ -5229,20 +5188,14 @@ export declare const internal: {
         "mutation",
         "internal",
         {
-          auditAction?:
-            "payment.refund" | "payment.force-refund-all" | "ticket.refund";
-          auditSource?: string;
           connectedAccountNetCents?: number;
           ledgerRefundAmountCents?: number;
-          lostProcessingFeeCents?: number;
           orderId: Id<"ticket_orders">;
           platformFeeCents?: number;
           processorFeeCents?: number;
           refundedAmountCents: number;
-          refundedBy?: Id<"users">;
           stripeEventId?: string;
           stripeRefundId?: string;
-          ticketIdsToRefund?: Array<Id<"tickets">>;
         },
         null
       >;
@@ -5421,20 +5374,6 @@ export declare const internal: {
           userId?: Id<"users">;
         } | null
       >;
-      markLateInvalidRefunded: FunctionReference<
-        "mutation",
-        "internal",
-        {
-          connectedAccountNetCents?: number;
-          orderId: Id<"ticket_orders">;
-          platformFeeCents?: number;
-          processorFeeCents?: number;
-          refundedAmountCents: number;
-          stripeEventId?: string;
-          stripeRefundId: string;
-        },
-        null
-      >;
       normalizeTicketOrderId: FunctionReference<
         "query",
         "internal",
@@ -5543,78 +5482,6 @@ export declare const internal: {
       >;
     };
   };
-  payments: {
-    refunds: {
-      _getOrderOrganizer: FunctionReference<
-        "query",
-        "internal",
-        { orderId: Id<"ticket_orders"> },
-        Id<"organizers"> | null
-      >;
-      _getTicketOrderId: FunctionReference<
-        "query",
-        "internal",
-        { ticketId: Id<"tickets"> },
-        Id<"ticket_orders"> | null
-      >;
-      calculateRefundableAmount: FunctionReference<
-        "query",
-        "internal",
-        { orderId: Id<"ticket_orders"> },
-        {
-          refundableAmount: number;
-          totalTicketCount: number;
-          validTicketCount: number;
-        }
-      >;
-      calculateSingleTicketRefund: FunctionReference<
-        "query",
-        "internal",
-        { ticketId: Id<"tickets"> },
-        {
-          canRefund: boolean;
-          orderAmount?: number;
-          orderEventId?: Id<"events">;
-          orderId?: Id<"ticket_orders">;
-          orderProcessorFee?: number;
-          orderStripePaymentIntentId?: string;
-          reason?: string;
-          refundAmount: number;
-        }
-      >;
-      claimRefundTickets: FunctionReference<
-        "mutation",
-        "internal",
-        {
-          eligibility: "valid" | "active";
-          expectedRefundedAmountCents: number;
-          orderId: Id<"ticket_orders">;
-          refundClaimKey: string;
-          ticketIds: Array<Id<"tickets">>;
-        },
-        null
-      >;
-      getOrderFinancialInternal: FunctionReference<
-        "query",
-        "internal",
-        { orderId: Id<"ticket_orders"> },
-        {
-          capturedAmountCents: number;
-          eventId: Id<"events">;
-          orderId: Id<"ticket_orders">;
-          originalProcessorFeeCents: number;
-          processorFeeCents: number;
-          refundedAmountCents: number;
-        } | null
-      >;
-      releaseRefundTickets: FunctionReference<
-        "mutation",
-        "internal",
-        { refundClaimKey: string; ticketIds: Array<Id<"tickets">> },
-        null
-      >;
-    };
-  };
   resale: {
     listings: {
       cleanupStaleResaleListings: FunctionReference<
@@ -5628,47 +5495,6 @@ export declare const internal: {
         "internal",
         { eventId: Id<"events">; sellerId: Id<"users"> },
         number
-      >;
-      onSellerRefundComplete: FunctionReference<
-        "mutation",
-        "internal",
-        {
-          context: {
-            eventId: Id<"events">;
-            idempotencyKey: string;
-            listingId: Id<"resale_listings">;
-            lostProcessingFeeCents: number;
-            refundAmountCents: number;
-            retryCount: number;
-            sellerOrderId: Id<"ticket_orders">;
-            sellerOrderStripePaymentIntentId?: string;
-          };
-          result:
-            | { kind: "success"; returnValue: any }
-            | { error: string; kind: "failed" }
-            | { kind: "canceled" };
-          workId: string;
-        },
-        any
-      >;
-      processSellerRefund: FunctionReference<
-        "action",
-        "internal",
-        {
-          eventId: Id<"events">;
-          idempotencyKey: string;
-          listingId: Id<"resale_listings">;
-          lostProcessingFeeCents: number;
-          refundAmountCents: number;
-          sellerOrderId: Id<"ticket_orders">;
-          sellerOrderStripePaymentIntentId?: string;
-        },
-        {
-          connectedAccountNetCents?: number;
-          platformFeeCents?: number;
-          processorFeeCents?: number;
-          stripeRefundId: string;
-        }
       >;
     };
   };
@@ -5719,25 +5545,6 @@ export declare const internal: {
         "internal",
         {},
         null
-      >;
-      processStripeRefund: FunctionReference<
-        "action",
-        "internal",
-        {
-          amountCents: number;
-          connectedAccountId?: string;
-          idempotencyKey: string;
-          paymentIntentId: string;
-          reason?: string;
-          refundApplicationFee?: boolean;
-        },
-        {
-          connectedAccountNetCents?: number;
-          platformFeeCents?: number;
-          processorFeeCents?: number;
-          refundId: string;
-          success: boolean;
-        }
       >;
       refreshConnectedAccountStatus: FunctionReference<
         "action",

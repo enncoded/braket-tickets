@@ -34,7 +34,6 @@ describe('AdminEventsService', () => {
   const mockEventId = 'event123' as Id<'events'>;
   const mockGuestId = 'guest456' as Id<'guests'>;
   const mockOrderId = 'order123' as Id<'ticket_orders'>;
-  const mockTicketId = 'ticket999' as Id<'tickets'>;
 
   const mockEvent = {
     _id: mockEventId,
@@ -406,54 +405,6 @@ describe('AdminEventsService', () => {
           ticketSalesStatus: 'paused',
         },
       );
-    });
-  });
-
-  describe('refundPayment', () => {
-    it('should call the standard refund action', async () => {
-      convexMock.action.mockResolvedValue({success: true});
-
-      const result = await service.refundPayment(mockOrderId);
-
-      expect(convexMock.action).toHaveBeenCalledWith(
-        api.payments.refunds.refund,
-        {
-          orderId: mockOrderId,
-        },
-      );
-      expect(result).toBe(true);
-    });
-  });
-
-  describe('forceRefundAll', () => {
-    it('should call the force refund all action', async () => {
-      convexMock.action.mockResolvedValue({success: true});
-
-      const result = await service.forceRefundAll(mockOrderId);
-
-      expect(convexMock.action).toHaveBeenCalledWith(
-        api.payments.refunds.forceRefundAll,
-        {
-          orderId: mockOrderId,
-        },
-      );
-      expect(result).toBe(true);
-    });
-  });
-
-  describe('refundTicket', () => {
-    it('should call the single-ticket refund action', async () => {
-      convexMock.action.mockResolvedValue({success: true});
-
-      const result = await service.refundTicket(mockTicketId);
-
-      expect(convexMock.action).toHaveBeenCalledWith(
-        api.payments.refunds.refundTicket,
-        {
-          ticketId: mockTicketId,
-        },
-      );
-      expect(result).toBe(true);
     });
   });
 

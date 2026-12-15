@@ -93,7 +93,7 @@ This happens when Stripe reports a successful payment after the local order was 
 ### Policy
 
 - fulfill if the order was released for `expired` and the business constraints are still valid
-- otherwise auto-refund
+- otherwise record `late_payment_after_release`, keep the ticket invalid, and alert the operator to refund outside the app
 
 ### Prerequisite gate
 
@@ -118,8 +118,7 @@ Before any settlement logic runs, the webhook handler verifies `session.payment_
 If those conditions fail:
 
 - append `late_payment_after_release`
-- trigger refund
-- emit alerts / admin notification
+- log an operator alert naming the order and Stripe charge; the operator refunds it outside the app (Stripe Dashboard)
 - do not fulfill
 
 ## 5. Webhook Delay or Duplicate Delivery

@@ -26,7 +26,7 @@ Jump to:
 - [Resolve a paid order with no ticket](#resolve-a-paid-order-with-no-ticket)
 - [Handle a late success after expiry](#handle-a-late-success-after-expiry)
 - [Repair Stripe webhook processing](#repair-stripe-webhook-processing)
-- [Resolve a failed refund](#resolve-a-failed-refund)
+- [Resolve a failed outside refund](#resolve-a-failed-outside-refund)
 - [Reconcile revenue](#reconcile-revenue)
 - [Pause ticket sales](#pause-ticket-sales)
 
@@ -130,7 +130,7 @@ pnpm convex run --prod orders/core:repairHeldInventoryCount '{"eventId":"<event_
 
 - `state = completed` + tickets exist: fulfillment succeeded
 - `state = completed` + no tickets: treat as a backend bug, investigate immediately
-- `state = released` + `late_payment_after_release` event exists: late payment was rejected and should auto-refund
+- `state = released` + `late_payment_after_release` event exists: late payment was rejected, the ticket stays invalid, and the charge needs an outside refund
 - `state = open` + Stripe paid: sync/webhook likely failed to finish completion
 
 ### Resolution
@@ -143,7 +143,7 @@ pnpm convex run --prod orders:syncCheckoutSession '{"checkoutSessionId":"<checko
 
 - If the order was already released because it expired:
   - if capacity/listing is still valid, the sync path should complete it
-  - otherwise the system should append `late_payment_after_release` and auto-refund
+  - otherwise the system appends `late_payment_after_release`, keeps the ticket invalid, and logs an operator alert to refund the charge outside the app (Stripe Dashboard); the app never issues the refund
 - If the order is `completed` but tickets are missing, escalate immediately; that should not happen under the transactional completion path
 
 ---
@@ -155,7 +155,7 @@ pnpm convex run --prod orders:syncCheckoutSession '{"checkoutSessionId":"<checko
 ### Apply the expected policy
 
 - If primary inventory is still available and the event is still valid, fulfill the order
-- If inventory is no longer available, the event is paused/cancelled/past, or the resale listing is no longer valid, auto-refund
+- If inventory is no longer available, the event is paused/cancelled/past, or the resale listing is no longer valid, record `late_payment_after_release`, keep the ticket invalid, and alert the operator to refund outside the app
 - Always record the anomaly in `order_financial_events`
 - Acknowledge Stripe once the event is durably recorded, except when capture
   or refund settlement is still missing Stripe BalanceTransaction data; those
@@ -169,14 +169,14 @@ pnpm convex run --prod orders:syncCheckoutSession '{"checkoutSessionId":"<checko
 2. Inspect current `event_inventory` or `resale_listings` state
 3. Confirm whether the system already created:
    - `payment_captured`, or
-   - `late_payment_after_release` + `payment_refunded`
+   - `late_payment_after_release` (with no `payment_refunded` until an outside refund lands)
 4. If the order is still unresolved, run the order sync path rather than mutating rows by hand:
 
 ```bash
 pnpm convex run --prod orders:syncCheckoutSession '{"checkoutSessionId":"<checkout_session_id>"}'
 ```
 
-5. If an automatic refund did not occur, issue the refund in Stripe and then record the refund event through the admin/debug path
+5. Issue the refund in the Stripe Dashboard. Stripe's `charge.refunded` webhook then writes `payment_refunded` and marks the matching tickets `refunded`. If the webhook is missing, follow [Reconcile revenue](#reconcile-revenue) and record the manual fix.
 
 ---
 
@@ -228,9 +228,11 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 
 ---
 
-## Resolve a failed refund
+## Resolve a failed outside refund
 
-**Symptom:** Admin initiates a refund or the system schedules an auto-refund, but Stripe does not return funds.
+**Symptom:** An operator issued a refund in the Stripe Dashboard (or the organizer's external tool), but Stripe did not return funds or the app did not record it.
+
+There is no in-app refund action any more. This runbook covers reconciliation of refunds issued outside Braket.
 
 ### Diagnosis
 
@@ -239,15 +241,15 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
    - `payment_refunded`
    - `late_payment_after_release`
    - `connectedAccountNetCents` on Connect refund rows
-3. Check Stripe Dashboard for the charge/refund IDs
+3. Check Stripe Dashboard for the charge/refund IDs, on the correct account (platform or connected)
 4. Confirm ticket state:
-   - primary refunds should move affected tickets to `refunded`
-   - resale refunds should not alter primary inventory counts
+   - a primary refund should move affected tickets to `refunded`
+   - resale seller refunds are paid outside the app and do not alter primary inventory counts
 
 ### Resolution
 
-- Retry or issue the refund in Stripe Dashboard if Stripe-side processing failed
-- Then ensure the corresponding financial event is recorded so the order history is complete
+- If Stripe-side processing failed, retry or issue the refund in the Stripe Dashboard on the correct account
+- The `charge.refunded` webhook writes the `payment_refunded` ledger row and moves the tickets; if it is missing, follow [Reconcile revenue](#reconcile-revenue)
 - If ticket state and financial events disagree, prioritize ticket entitlement safety first and escalate
 
 ---
@@ -284,10 +286,10 @@ Behavior:
 - `paused`
   - blocks new orders
   - allows existing open orders to run until expiry
-  - late-success payments after release auto-refund
+  - late-success payments after release record `late_payment_after_release` and need an outside refund
 - `cancelled`
   - blocks new orders and checkout starts
   - releases open primary and resale orders
-  - late-success payments auto-refund
+  - late-success payments record `late_payment_after_release` and need an outside refund
 
 Avoid disabling Stripe secrets as an emergency stop unless the payment provider itself is the incident. Pausing or cancelling the event preserves clearer state and cleaner recovery.

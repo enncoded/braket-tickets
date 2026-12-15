@@ -47,7 +47,6 @@ These are the current check-in failure messages:
 - `Guest ticket not found`
 - `Ticket is <status>. Cannot check in.`
 - `Guest already checked in at <time>`
-- `This ticket is being refunded. It can no longer be checked in.`
 - `Ticket QR Code has been replaced. Ask the attendee to open their latest ticket.`
 - `RESALE IN PROGRESS — This ticket is currently being purchased by another user. The ticket holder has listed this ticket for resale. Do NOT allow entry.`
 
@@ -55,7 +54,7 @@ These are the current check-in failure messages:
 
 There is no mid-transfer refusal: a transfer is one transaction, so a scan either sees the ticket before it moves (the sender holds it) or after (the recipient holds it, with the rotated token). An old QR from the sender stops resolving as soon as the transfer commits.
 
-`This ticket is being refunded` means an admin refund is committed to Stripe for this ticket and it is about to be invalidated. Do not admit it; the attendee should contact support.
+A refunded ticket is still refused with `Ticket is refunded. Cannot check in.`; refunds are issued outside the app, so there is no in-flight refund marker to explain.
 
 Seeded dev/staging tickets written before the QR scan-token change carry a `demo-qr-*` code in `qrCode`. The scanner still resolves them through `by_qrCode` because it matches the raw value, but the value is guessable. Production never wrote `qrCode`, so its older tickets resolve by ticket id and need no reseed. Reseed dev/staging when you need real unguessable `tkt_*` tokens for scan testing.
 
@@ -84,7 +83,6 @@ Keep these verified behaviors in mind:
 - root admins, event admins, and scanners for that specific event can check in
 - a `listed` resale listing is auto-cancelled so the seller can check in
 - a `pending` resale listing blocks entry
-- a ticket with an in-flight refund claim cannot be listed for resale, and an active resale listing blocks an admin refund claim; resolve the listing or the claim first
 - a successful ticket check-in sets the ticket status to `used`
 - a successful guest check-in sets `checkedInAt` and `checkedInBy`
 

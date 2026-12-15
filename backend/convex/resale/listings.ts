@@ -1,15 +1,8 @@
 import {v} from 'convex/values';
-import type {DataModel} from '../_generated/dataModel';
-import {
-  internalAction,
-  internalMutation,
-  mutation,
-  query,
-} from '../_generated/server';
+import {internalMutation, mutation, query} from '../_generated/server';
 import {internal} from '../_generated/api';
 import {getAuthUserId, requireUser} from '../lib/auth_identity';
 import {isPlatformAdmin, loadEventOrThrow} from '../lib/access';
-import {hasRefundClaim} from '../lib/payments/refund_claim';
 import {hasEventEnded} from '../lib/timezone';
 import {rateLimiter} from '../lib/rate_limits';
 import {
@@ -29,16 +22,9 @@ import {
   unsubscribeFromResaleNotificationsState,
 } from '../lib/resale/notifications';
 import {
-  handleSellerRefundCompletionState,
-  processSellerRefundState,
-  type SellerRefundResult,
-  type SellerRefundWorkContext,
-} from '../lib/resale/settlement';
-import {
   resaleListingListValidator,
   resaleListingsByEventValidator,
 } from '../lib/resale/validators';
-import {stripePool} from '../lib/resilience';
 import {
   throwConflict,
   throwForbidden,
@@ -77,17 +63,6 @@ export const listTicketForResale = mutation({
       throwForbidden('You can only list your own tickets');
     if (!isValidTicketStatus(ticket.status))
       throwInvalidState('Only valid tickets can be listed for resale');
-
-    // An in-flight admin refund has already promised this seat back to the
-    // buyer (or may have committed to Stripe). Listing it lets resale sell a
-    // ticket the refund path is about to take, and finalization would then
-    // refund an already-refunded ticket. Fail closed until the claim is
-    // released or the refund applies.
-    if (hasRefundClaim(ticket)) {
-      throwConflict(
-        'This ticket is being refunded and cannot be listed for resale',
-      );
-    }
 
     // Resale settles by refunding the seller through the order that issued the
     // ticket. With no order, `deriveResaleSettlement` sees nothing owed and the
@@ -214,70 +189,6 @@ export const getMyResaleListingsBatch = query({
     if (!userId || args.eventIds.length === 0) return {};
 
     return getGroupedResaleListingsByEvent(ctx.db, userId, args.eventIds);
-  },
-});
-
-/**
- * Process a seller refund via Stripe.
- * Durable order/listing state changes happen in the workpool completion mutation.
- *
- * @internal
- */
-export const processSellerRefund = internalAction({
-  args: {
-    sellerOrderId: v.id('ticket_orders'),
-    sellerOrderStripePaymentIntentId: v.optional(v.string()),
-    listingId: v.id('resale_listings'),
-    eventId: v.id('events'),
-    refundAmountCents: v.number(),
-    lostProcessingFeeCents: v.number(),
-    idempotencyKey: v.string(),
-  },
-  returns: v.object({
-    stripeRefundId: v.string(),
-    processorFeeCents: v.optional(v.number()),
-    platformFeeCents: v.optional(v.number()),
-    connectedAccountNetCents: v.optional(v.number()),
-  }),
-  handler: async (ctx, args) => await processSellerRefundState(ctx, args),
-});
-
-const sellerRefundWorkContextValidator = v.object({
-  sellerOrderId: v.id('ticket_orders'),
-  sellerOrderStripePaymentIntentId: v.optional(v.string()),
-  listingId: v.id('resale_listings'),
-  eventId: v.id('events'),
-  refundAmountCents: v.number(),
-  lostProcessingFeeCents: v.number(),
-  idempotencyKey: v.string(),
-  retryCount: v.number(),
-});
-
-/**
- * Durable completion handler for seller refund work items.
- *
- * Marks the seller order refunded only after processor confirmation and
- * re-enqueues failed work with backoff instead of silently stopping.
- *
- * @internal
- */
-export const onSellerRefundComplete = stripePool.defineOnComplete<
-  DataModel,
-  typeof sellerRefundWorkContextValidator
->({
-  context: sellerRefundWorkContextValidator,
-  handler: async (
-    ctx,
-    args: {
-      workId: string;
-      context: SellerRefundWorkContext;
-      result:
-        | {kind: 'success'; returnValue: SellerRefundResult}
-        | {kind: 'failed'; error: string}
-        | {kind: 'canceled'};
-    },
-  ) => {
-    await handleSellerRefundCompletionState(ctx, args);
   },
 });
 

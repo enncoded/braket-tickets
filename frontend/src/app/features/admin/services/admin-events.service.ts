@@ -231,57 +231,6 @@ export class AdminEventsService {
   }
 
   /**
-   * Refunds the refundable portion of an order.
-   *
-   * Uses the standard refund flow, which refunds only unused tickets when a
-   * paid order contains a mix of valid and used tickets.
-   *
-   * @param orderId - The ID of the order to refund.
-   * @returns Whether the refund succeeded.
-   */
-  async refundPayment(orderId: string): Promise<boolean> {
-    const result = await this.convex.action(api.payments.refunds.refund, {
-      orderId: orderId as Id<'ticket_orders'>,
-    });
-    return result.success;
-  }
-
-  /**
-   * Refunds one ticket from a multi-ticket order.
-   *
-   * Uses the admin-only backend action that computes the proportional
-   * per-ticket amount and marks only the selected ticket as refunded.
-   *
-   * @param ticketId - The ID of the ticket to refund.
-   * @returns Whether the single-ticket refund succeeded.
-   */
-  async refundTicket(ticketId: string): Promise<boolean> {
-    const result = await this.convex.action(api.payments.refunds.refundTicket, {
-      ticketId: ticketId as Id<'tickets'>,
-    });
-    return result.success;
-  }
-
-  /**
-   * Force-refunds the full order amount and marks every ticket as refunded.
-   *
-   * This admin-only path is intended for exceptional cases where used tickets
-   * must also be invalidated and refunded.
-   *
-   * @param orderId - The ID of the order to fully refund.
-   * @returns Whether the force refund succeeded.
-   */
-  async forceRefundAll(orderId: string): Promise<boolean> {
-    const result = await this.convex.action(
-      api.payments.refunds.forceRefundAll,
-      {
-        orderId: orderId as Id<'ticket_orders'>,
-      },
-    );
-    return result.success;
-  }
-
-  /**
    * Adds a guest to an event's guest list.
    *
    * Creates a new guest record for complimentary admission or VIP access.

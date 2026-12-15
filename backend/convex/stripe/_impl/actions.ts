@@ -20,7 +20,6 @@ import {
 import {
   ErrorMessages,
   throwAppError,
-  throwInvalidInput,
   throwInvalidState,
   throwNotFound,
   throwUnauthenticated,
@@ -59,10 +58,8 @@ import {
 } from './payouts';
 import {PENDING_BATCH_RECOVERY_AGE_MS} from './connect';
 import {
-  extractBalanceTransactionLedgerFields,
   isChargeBalanceTransactionUnavailableError,
   recordPaymentCaptured,
-  resolveExpandedBalanceTransaction,
 } from './settlement';
 import type {OnboardingStatus} from '../../lib/validators/stripe_connect';
 import {dispatchStripeEvent} from './webhook_dispatch';
@@ -82,9 +79,6 @@ type OrganizerCheckoutReadinessFailure = Exclude<
   ReturnType<typeof getOrganizerChargeReadiness>,
   {ok: true}
 >['code'];
-
-const REFUND_BALANCE_TRANSACTION_MAX_ATTEMPTS = 4;
-const REFUND_BALANCE_TRANSACTION_INITIAL_BACKOFF_MS = 500;
 
 export type TicketOrderCheckoutSessionResult = {
   orderId: Id<'ticket_orders'>;
@@ -779,134 +773,6 @@ export async function syncTicketOrderCheckoutSessionImpl(
     completedAt: currentOrder.completedAt,
     releasedAt: currentOrder.releasedAt,
   };
-}
-
-export async function processStripeRefundImpl(
-  _ctx: ActionCtx,
-  args: {
-    paymentIntentId: string;
-    amountCents: number;
-    reason?: string;
-    idempotencyKey: string;
-    connectedAccountId?: string;
-    refundApplicationFee?: boolean;
-  },
-): Promise<{
-  success: boolean;
-  refundId: string;
-  processorFeeCents?: number;
-  platformFeeCents?: number;
-  connectedAccountNetCents?: number;
-}> {
-  if (args.amountCents <= 0) {
-    throwInvalidInput('Refund amount must be greater than zero');
-  }
-
-  if (isTestEnvironment()) {
-    return {
-      success: true,
-      refundId: `re_mock_${args.idempotencyKey}`,
-    };
-  }
-
-  const stripe = getStripeClient();
-  const refundParams: Stripe.RefundCreateParams = {
-    payment_intent: args.paymentIntentId,
-    amount: args.amountCents,
-    expand: ['balance_transaction'],
-    ...(args.reason ? {reason: 'requested_by_customer' as const} : {}),
-    ...(args.refundApplicationFee ? {refund_application_fee: true} : {}),
-  };
-  const requestOptions: Stripe.RequestOptions = {
-    idempotencyKey: args.idempotencyKey,
-    ...(args.connectedAccountId
-      ? {stripeAccount: args.connectedAccountId}
-      : {}),
-  };
-  const readOptions: Stripe.RequestOptions | undefined = args.connectedAccountId
-    ? {stripeAccount: args.connectedAccountId}
-    : undefined;
-
-  const refund: Stripe.Refund = await withRetry(
-    () => stripe.refunds.create(refundParams, requestOptions),
-    {
-      onRetry: (attempt, error) => {
-        logger.warn('stripe', `Refund create retry ${attempt}`, error);
-      },
-    },
-  );
-  let balanceTransaction = resolveExpandedBalanceTransaction(
-    refund.balance_transaction,
-  );
-  if (!balanceTransaction) {
-    balanceTransaction = await retrieveRefundBalanceTransaction(
-      stripe,
-      refund.id,
-      readOptions,
-    );
-  }
-  // The refund has already committed. A missing balance transaction must not
-  // fail the action: apply the refund without fee fields and let the settlement
-  // enrich them later from the webhook.
-  if (!balanceTransaction) {
-    return {success: true, refundId: refund.id};
-  }
-  const ledgerFields =
-    extractBalanceTransactionLedgerFields(balanceTransaction);
-
-  return {
-    success: true,
-    refundId: refund.id,
-    processorFeeCents: ledgerFields.processorFeeCents,
-    platformFeeCents: ledgerFields.platformFeeCents,
-    connectedAccountNetCents: ledgerFields.connectedAccountNetCents,
-  };
-}
-
-async function retrieveRefundBalanceTransaction(
-  stripe: Stripe,
-  refundId: string,
-  requestOptions: Stripe.RequestOptions | undefined,
-): Promise<Stripe.BalanceTransaction | null> {
-  try {
-    return await withRetry(
-      async () => {
-        const refund = await stripe.refunds.retrieve(
-          refundId,
-          {expand: ['balance_transaction']},
-          requestOptions,
-        );
-        const balanceTransaction = resolveExpandedBalanceTransaction(
-          refund.balance_transaction,
-        );
-        if (!balanceTransaction) {
-          throw new Error('Refund balance transaction is not available yet');
-        }
-        return balanceTransaction;
-      },
-      {
-        maxAttempts: REFUND_BALANCE_TRANSACTION_MAX_ATTEMPTS,
-        initialBackoffMs: REFUND_BALANCE_TRANSACTION_INITIAL_BACKOFF_MS,
-        onRetry: (attempt, error) => {
-          logger.warn(
-            'stripe',
-            `Refund balance transaction retrieve retry ${attempt}`,
-            {refundId, error},
-          );
-        },
-      },
-    );
-  } catch (error: unknown) {
-    // The refund itself succeeded; only the fee enrichment failed. Returning
-    // null lets the caller apply the refund without fee fields instead of
-    // throwing after money has moved (and leaving the refund claim unclear).
-    logger.warn(
-      'stripe',
-      'Refund succeeded but balance transaction is unavailable; applying without fee fields',
-      {refundId, error},
-    );
-    return null;
-  }
 }
 
 export async function createConnectedAccountImpl(

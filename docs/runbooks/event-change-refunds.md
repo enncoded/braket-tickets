@@ -2,15 +2,17 @@
 title: Event Change Refunds
 category: Runbooks
 order: 13
-description: Planned operations runbook — cancellation, postponement, reschedule, moved-event, and refund-request handling
+description: Planned operations runbook — cancellation, postponement, reschedule, moved-event, and outside-refund handling
 access: public
 ---
 
 # Event Change Refunds
 
-This runbook is for the Braket operator handling event cancellations, postponements, reschedules, venue moves, materially replaced events, and buyer refund requests. It assumes access to the admin UI, Convex Dashboard, Stripe Dashboard, and the private support inbox.
+This runbook is for the Braket operator handling event cancellations, postponements, reschedules, venue moves, materially replaced events, and buyer refund requests. It assumes access to the Convex Dashboard, Stripe Dashboard, and the private support inbox.
 
-This is an operations checklist, not legal advice. Use it to make the public refund policy operational while the product does not yet have a dedicated event-change/refund-request workflow.
+This is an operations checklist, not legal advice. Use it to make the public refund policy operational.
+
+**Refunds happen outside the app.** Braket has no refund button, no refund-request workflow, and no in-app Stripe refund call. The operator issues every refund in the Stripe Dashboard (or the organizer's own payment tool for money that never touched Braket), and the app only _reads_ Stripe's `charge.refunded` event to keep the ledger and ticket state honest.
 
 Source of truth:
 
@@ -18,8 +20,7 @@ Source of truth:
 - [`payments.md`](./payments.md)
 - [`stripe-connect-ops.md`](./stripe-connect-ops.md)
 - [`event-status.ts`](../../shared/domain/event-status.ts)
-- [`payments/refunds.ts`](../../backend/convex/payments/refunds.ts)
-- [California Business and Professions Code Section 22507](https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=BPC&sectionNum=22507.)
+- [California Business and Professions Code Section 22507](https://legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=BPC&sectionNum=22507.)
 
 Current product limitation: Braket currently models event lifecycle status as `draft`, `published`, or `cancelled`. Postponed, rescheduled, moved, and replacement events are represented by edits to event fields plus operator records, not by first-class event-change rows or refund-request rows. Until that product gap is closed, the private support record is the SLA tracker.
 
@@ -32,7 +33,7 @@ Use these clocks for events sold through Braket:
 | Event cancelled                                             | Process full buyer refunds within 30 calendar days of cancellation.             |
 | Event postponed, rescheduled, moved, or materially replaced | Process full buyer refunds within 30 calendar days of a verified buyer request. |
 
-"Full buyer refund" means the buyer-facing ticket price paid through Braket, including mandatory Braket service fees. Stripe or a buyer's bank may take additional time to make the refund visible after Braket processes it.
+"Full buyer refund" means the buyer-facing ticket price paid through Braket, including mandatory Braket service fees. Stripe or a buyer's bank may take additional time to make the refund visible after the operator issues it.
 
 ## Intake A Change
 
@@ -76,44 +77,23 @@ When unsure whether a change is material, treat it as refund-request eligible an
 3. Confirm public listings and checkout no longer show the event as purchasable.
 4. Send a broadcast to affected buyers that states the event was cancelled and refunds will be processed.
 5. Export or list completed paid orders for the event from the event management purchases panel.
-6. For each completed paid order, use **Force Refund All** unless a narrower refund is legally reviewed and documented.
-7. Verify each order has `order_financial_events.kind = "payment_refunded"` and tickets are marked `refunded`.
-8. Check Stripe Dashboard for failed or pending refunds.
-9. Update the private support record with each order ID, Stripe refund ID if visible, processing timestamp, and any failure.
+6. For each completed paid order, issue the refund in the Stripe Dashboard against that order's charge/PaymentIntent, using the order's `stripeChargeId` / `stripePaymentIntentId` from the Convex Dashboard. Refund the buyer-facing amount the policy owes.
+   - For a direct-charge event, issue the refund on the organizer's connected account and refund the application fee where Stripe supports it, so the connected account is credited back its portion.
+   - If money never touched Braket (for example a separate Venmo/CashApp sale), the organizer refunds it outside Stripe and the app has no ledger row for it.
+7. Wait for Stripe's `charge.refunded` webhook. It writes an `order_financial_events.kind = "payment_refunded"` row and marks the matching tickets `refunded` (used tickets are preserved). This is read-only reconciliation; it is not an app-issued refund.
+8. If no `charge.refunded` webhook lands, or the ledger row is missing, follow [Reconcile revenue](./payments.md#reconcile-revenue) and record the manual fix in the support case.
+9. Update the private support record with each order ID, Stripe refund ID, processing timestamp, and any failure.
 
-Open checkout orders are released by the event cancellation path; they should not be charged. If Stripe later reports a paid Checkout Session after release, follow [Handle a late success after expiry](./payments.md#handle-a-late-success-after-expiry).
+Open checkout orders are released by the event cancellation path; they should not be charged. If Stripe later reports a paid Checkout Session after release, follow [Handle a late success after expiry](./payments.md#handle-a-late-success-after-expiry). That path records `late_payment_after_release`, leaves the ticket invalid, and alerts the operator to refund outside the app.
 
-### When Force Refund All is refused
+### Orders with a transferred ticket
 
-**Force Refund All** fails closed when the order's ticket set is incomplete. The message reads `Cannot perform action: order has 0 of 1 tickets held by its owner, so its ticket set is incomplete`, and the same numbers appear in the `payments` log line.
-
-The usual cause is a transfer. A transfer clears the ticket's `orderId`, so the ticket is no longer part of the order's ticket set and is held by the recipient, not the order's owner. Refunding the whole order would pay the transferrer back for a seat that another account now holds, with no ticket left in the order to invalidate. The guard is deliberate; do not work around it in the database.
-
-To finish the refund:
+A transfer clears the ticket's `orderId`, so the ticket is no longer part of the order's ticket set and is held by the recipient, not the order's owner. Because the refund is issued in Stripe rather than through an in-app action, the operator decides the amount for the order's own purchase and handles the recipient's seat separately:
 
 1. Find the transfer. Query `ticket_transfers` for `senderId` equal to the order's `userId`, and read `status`, `ticketId`, and `recipientId`.
 2. A transfer is immediate and cannot be undone. The ticket belongs to the recipient as soon as the sender confirms, so there is no pending row to reverse.
-3. Refund the order with **Refund** for the tickets still held by the original buyer. **Refund Ticket** refuses a transferred ticket. Record in the support case why the full amount could not be recovered from this order.
-   - If the remaining owner-held ticket is `used` (checked in), **Refund** refuses with `refund unavailable: this order has a checked-in ticket. Refunds here only cover unused tickets, and a transferred ticket belongs to its holder`, and **Force Refund All** refuses with `... its remaining ticket is checked in; refund is unavailable for this order`. The order then has no refund path in the admin UI: a used ticket is only ever refunded as part of a complete order's force refund, and this order's set is no longer complete. Do not force it through the database or Stripe. Escalate the case as a manual refund decision (support owner plus organizer), and record the reason. A transferred ticket belongs to its holder and is not refundable against this order.
-4. Tell the buyer what was refunded and what was not. The 30-day clock keeps running while the case is open.
-
-The guard also applies while a refund is in flight. Refund actions mark the requested tickets before calling Stripe, storing the attempt's Stripe idempotency key as `refundClaimKey`; a transfer that is attempted while the claim is held refuses, so the refund and the transfer cannot both take the same seat. If the transfer lands first, the refund action refuses with a ticket-set error instead of paying for a seat that has moved. A second refund attempt with a different idempotency key fails closed while the first claim is held.
-
-Resale is guarded in both directions. A ticket with an active (`listed` or `pending`) resale listing is refused for an admin refund claim: the listing has already promised the seat, so cancel the listing first or let it complete. A ticket that carries `refundInProgressAt` or `refundClaimKey` cannot be listed for resale, and resale settlement refuses to finalize a listing whose seller ticket is claimed. Release the claim (see below) or let the refund apply, then retry.
-
-### Clear a stale refund claim
-
-An uncertain Stripe error (a network failure, or a refund whose fee lookup failed) leaves the claim marker in place on purpose: the refund may already have committed, and clearing the marker could let a transfer move a ticket whose money went back. The `payments` log line names the order, the ticket ids and the Stripe idempotency key, and reads `Refund claim held after a Stripe error`.
-
-Do not clear the marker blindly. To resolve it:
-
-1. Take the `stripeIdempotencyKey` and `orderId` from the log line.
-2. In the Stripe Dashboard, search that PaymentIntent's refunds for the key. If a refund with that key exists, the money moved: do not clear the marker by hand. Re-run the refund action or `applyExternalRefund` so the ticket turns `refunded`; the action is idempotent on the same key.
-3. If no refund exists, the attempt never committed. Open the ticket row in the Convex Dashboard (`tickets._id` from the log) and delete both `refundInProgressAt` and `refundClaimKey`. That is the exact manual clear; there is deliberately no cron that guesses on your behalf.
-4. Confirm the ticket is `valid` and the order's refunded amount in `order_financial_events` is unchanged. A later transfer attempt can then proceed normally.
-5. Record the manual clear, the key and the Stripe check in the support case.
-
-`refundInProgressAt` also blocks check-in while it is set, so clear it promptly once you have confirmed the attempt did not commit.
+3. Refund the original buyer in Stripe for the amount the policy owes. Do not attempt to claw back the recipient's ticket; it is theirs, and any money between the two people happened outside the site.
+4. Tell the buyer what was refunded. The 30-day clock keeps running while the case is open.
 
 ## Postponed, Rescheduled, Moved, Or Replaced Event Workflow
 
@@ -125,33 +105,30 @@ Because these changes are currently product-field edits rather than distinct lif
 4. Direct refund requests to `contact@braket.gay`.
 5. For each request, verify the requester against the order email, account email, ticket, or Stripe receipt detail already held by Braket.
 6. Record the verified request timestamp; this starts the 30-calendar-day refund clock for that buyer.
-7. Use the event management purchases panel to refund the relevant order:
-   - Use **Refund** for unused-ticket refunds when the policy and event state allow it.
-   - Use **Force Refund All** when the buyer is entitled to the full buyer-facing paid amount, including used or otherwise non-standard ticket states.
-   - Use **Refund Ticket** only when the buyer requests or is entitled to a single-ticket refund from a multi-ticket order.
-8. Verify `order_financial_events.kind = "payment_refunded"` for the order and confirm ticket state.
-9. Update the support record with order ID, refund type, refund timestamp, and any unresolved balance.
+7. Issue the refund in the Stripe Dashboard (or the organizer's external tool for off-platform money). Use the event management purchases panel only to read the order, amount, and ticket state — it has no refund action.
+8. Verify `order_financial_events.kind = "payment_refunded"` for the order and confirm ticket state after the `charge.refunded` webhook lands.
+9. Update the support record with order ID, refund amount, refund timestamp, and any unresolved balance.
 
 Do not tell a buyer that a refund is unavailable only because the event row still says `published`. For this workflow, the support record and event edit history are the event-change source of truth.
 
 ## Stripe Connect Notes
 
-For Third-Party Events, refunds run through Stripe Connect against the original payment. Braket's refund actions pass the snapshotted connected-account context so Stripe can debit or offset the connected account and refund applicable platform fees through Stripe's refund flow.
+For Third-Party Events, refunds run through Stripe Connect against the original payment. Because the operator issues the refund from the Stripe Dashboard rather than an app action, choose the connected account explicitly so Stripe can debit or offset it and refund applicable platform fees.
 
 Before closing a refund case:
 
-1. Confirm Stripe accepted each refund.
-2. Confirm `order_financial_events` has the refund ledger row.
+1. Confirm Stripe accepted the refund on the correct account (platform or connected).
+2. Confirm `order_financial_events` has the `payment_refunded` row after `charge.refunded`.
 3. Check whether the event has already paid out. If it has, review the connected account balance and refund impact in Stripe.
 4. If Stripe reports insufficient balance, restricted account status, a dispute, or a failed refund, keep the case open and follow [Resolve a failed refund](./payments.md#resolve-a-failed-refund).
 
 ## What Not To Do
 
 - Do not delete orders, tickets, financial events, Stripe webhook rows, payout rows, or audit logs to "undo" an event.
-- Do not issue an off-platform refund without recording how the order, ticket, and ledger state will be reconciled.
+- Do not edit `order_financial_events` or ticket status by hand to simulate a refund; let Stripe's `charge.refunded` webhook write them, and reconcile manually only when the webhook is missing.
 - Do not promise a faster bank posting time than Stripe or the buyer's bank can control.
 - Do not let organizer preference override Braket's published refund policy for purchases made through Braket.
-- Do not close a case with only a broadcast sent; cancellation and verified event-change refund requests need refund processing evidence.
+- Do not close a case with only a broadcast sent; cancellation and verified event-change refund requests need Stripe refund evidence.
 
 ## Product Follow-Up
 
@@ -162,4 +139,4 @@ File product work when any of these happen:
 - A reschedule, postponement, move, or replacement requires more than 10 buyer refund requests.
 - Operators cannot confidently reconstruct who requested a refund and when.
 
-The product gap to close is a first-class event-change and refund-request workflow with: change type, buyer notification, request intake, verification status, due date, refund state, Stripe refund ID, and audit history.
+The product gap to close is a first-class event-change and refund-request workflow with: change type, buyer notification, request intake, verification status, due date, and audit history. It would still not issue refunds in-app; it would track the outside refund and its reconciliation.

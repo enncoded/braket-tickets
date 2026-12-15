@@ -106,24 +106,9 @@ export class EventManagementHarness extends ComponentHarness {
     return buyersTab.isPurchaseTicketsExpanded(purchaseId);
   }
 
-  async clickTicketRefund(ticketId: string): Promise<void> {
-    const buyersTab = await this.getBuyersTabHarness();
-    await buyersTab.clickTicketRefund(ticketId);
-  }
-
   async getTicketStatusText(ticketId: string): Promise<string | null> {
     const buyersTab = await this.getBuyersTabHarness();
     return buyersTab.getTicketStatusText(ticketId);
-  }
-
-  async hasTicketRefundButton(ticketId: string): Promise<boolean> {
-    const buyersTab = await this.getBuyersTabHarness();
-    return buyersTab.hasTicketRefundButton(ticketId);
-  }
-
-  async isTicketRefundDisabled(ticketId: string): Promise<boolean> {
-    const buyersTab = await this.getBuyersTabHarness();
-    return buyersTab.isTicketRefundDisabled(ticketId);
   }
 
   async getReminderRecipientCountText(): Promise<string> {
@@ -228,16 +213,6 @@ export class EventManagementHarness extends ComponentHarness {
     return button.getAttribute('tabindex');
   }
 
-  async clickRefundPaymentAction(purchaseId: string): Promise<void> {
-    const buyersTab = await this.getBuyersTabHarness();
-    await buyersTab.clickRefundPaymentAction(purchaseId);
-  }
-
-  async clickForceRefundAllAction(purchaseId: string): Promise<void> {
-    const buyersTab = await this.getBuyersTabHarness();
-    await buyersTab.clickForceRefundAllAction(purchaseId);
-  }
-
   async clickViewTicketAction(purchaseId: string): Promise<void> {
     const buyersTab = await this.getBuyersTabHarness();
     await buyersTab.clickViewTicketAction(purchaseId);
@@ -246,40 +221,6 @@ export class EventManagementHarness extends ComponentHarness {
   async isViewTicketActionDisabled(purchaseId: string): Promise<boolean> {
     const buyersTab = await this.getBuyersTabHarness();
     return buyersTab.isViewTicketActionDisabled(purchaseId);
-  }
-
-  async hasForceRefundAllAction(purchaseId: string): Promise<boolean> {
-    const buyersTab = await this.getBuyersTabHarness();
-    return buyersTab.hasForceRefundAllAction(purchaseId);
-  }
-
-  async isRefundPaymentActionDisabled(purchaseId: string): Promise<boolean> {
-    const buyersTab = await this.getBuyersTabHarness();
-    return buyersTab.isRefundPaymentActionDisabled(purchaseId);
-  }
-
-  async getRefundPaymentActionAriaLabel(
-    purchaseId: string,
-  ): Promise<string | null> {
-    const buyersTab = await this.getBuyersTabHarness();
-    return buyersTab.getRefundPaymentActionAriaLabel(purchaseId);
-  }
-
-  async getForceRefundAllActionAriaLabel(
-    purchaseId: string,
-  ): Promise<string | null> {
-    const buyersTab = await this.getBuyersTabHarness();
-    return buyersTab.getForceRefundAllActionAriaLabel(purchaseId);
-  }
-
-  async getTicketRefundAriaLabel(ticketId: string): Promise<string | null> {
-    const buyersTab = await this.getBuyersTabHarness();
-    return buyersTab.getTicketRefundAriaLabel(ticketId);
-  }
-
-  async isForceRefundAllActionDisabled(purchaseId: string): Promise<boolean> {
-    const buyersTab = await this.getBuyersTabHarness();
-    return buyersTab.isForceRefundAllActionDisabled(purchaseId);
   }
 
   async getPurchaseStatusText(purchaseId: string): Promise<string | null> {

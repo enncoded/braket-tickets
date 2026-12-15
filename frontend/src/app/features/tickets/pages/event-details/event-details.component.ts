@@ -680,7 +680,7 @@ export class EventDetailsComponent {
       if (finalState === 'released') {
         this.paymentStatus.set('error');
         this.paymentErrorMessage.set(
-          'Your reservation expired or could not be completed. If you were charged, Stripe will refund it automatically.',
+          'Your reservation expired or could not be completed. If you were charged, the organizer will refund it outside the app.',
         );
         return;
       }

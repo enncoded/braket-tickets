@@ -740,22 +740,6 @@ describe('PaymentService', () => {
     });
   });
 
-  describe('refundTicket', () => {
-    it('calls the refund ticket action', async () => {
-      convexClientMock.action.mockResolvedValue({success: true});
-
-      const result = await service.refundTicket('ticket_1');
-
-      expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.payments.refunds.refundTicket,
-        {
-          ticketId: 'ticket_1',
-        },
-      );
-      expect(result).toBe(true);
-    });
-  });
-
   describe('ticket transfers', () => {
     it('confirms a transfer through the transfers mutation', async () => {
       convexClientMock.mutation.mockResolvedValue('transfer_1');

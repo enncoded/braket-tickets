@@ -105,11 +105,11 @@ class AlertDialogRefundPaymentComponent {
 
   open(): void {
     this.alertDialogService.confirm({
-      zTitle: 'Refund Payment',
+      zTitle: 'Remove import batch',
       zDescription:
-        'Refund $39.00 to Jordan Lee for 2 tickets? Only unused tickets will be refunded. This action cannot be undone.',
-      zOkText: 'Refund Payment',
-      zCancelText: 'Keep Payment',
+        'Remove all 12 external tickets from the "Door list" import? This cannot be undone.',
+      zOkText: 'Remove batch',
+      zCancelText: 'Keep them',
       zOkDestructive: true,
       zMaskClosable: false,
     });
