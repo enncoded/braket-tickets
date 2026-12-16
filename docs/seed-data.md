@@ -59,9 +59,9 @@ The seed creates 7 users. Passwords are randomly generated on each run and print
 | User           | Email               | Role                                    | What they demonstrate                                                                                                      |
 | -------------- | ------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | Dale Cooper    | cooper@example.com  | Root admin                              | Platform-wide admin access, audit log entries                                                                              |
-| Kim Wexler     | kim@example.com     | Community admin (Anfangszeit)           | Event management, magic links, application review, resale cancellation                                                     |
+| Kim Wexler     | kim@example.com     | Community admin (Anfangszeit)           | Event management, magic links, application review                                                                          |
 | Nomi Marks     | nomi@example.com    | Community admin (Sister City) + scanner | Multi-role user, cross-community trust, approved Anfangszeit application                                                   |
-| Barney Calhoun | barney@example.com  | Scanner (Anfangszeit)                   | Check-in operations, shared-trust purchase (Night Market via Anfangszeit), active resale listing                           |
+| Barney Calhoun | barney@example.com  | Scanner (Anfangszeit)                   | Check-in operations, shared-trust purchase (Night Market via Anfangszeit)                                                  |
 | Charlie Kelly  | charlie@example.com | Vetted buyer                            | Multiple tickets across communities, supporter tier, NOTAFLOF tier, refunded ticket, pending checkout, revoked application |
 | Tobias Funke   | tobias@example.com  | New user (unverified)                   | Free ticket (Backyard Sessions), pending application, rejected application, marketing opt-out                              |
 | Cheryl Tunt    | cheryl@example.com  | Community admin (Deep End Collective)   | Draft community, expired ticket                                                                                            |
@@ -72,7 +72,7 @@ The seed creates 7 users. Passwords are randomly generated on each run and print
 | ---------------------------------- | --------- | ------------------------------------------------------------------------------------ | --------------------------------------------------- | --------------------------------------------------------------------- |
 | Anfangszeit                        | Published | Connected account only when Stripe sandbox setup succeeds and reports checkout-ready | text + select + long_text (3 questions)             | Code of conduct, public directory, logo, trust target for Sister City |
 | Sister City                        | Published | Optional connected account; checkout-ready only when Stripe sandbox setup reports it | text + long_text + boolean + checkbox (4 questions) | Trusts Anfangszeit (enables shared-trust purchases), logo             |
-| Midnight Sound (no stripe connect) | Published | Platform payment setup                                                               | text + long_text + boolean (3 questions)            | Public paid Rooftop Listening checkout, logo, resale-enabled event    |
+| Midnight Sound (no stripe connect) | Published | Platform payment setup                                                               | text + long_text + boolean (3 questions)            | Public paid Rooftop Listening checkout, logo                          |
 | Deep End Collective                | Draft     | None                                                                                 | None                                                | Not yet launched; use for Stripe onboarding setup checks              |
 
 ## Shared internal functions
@@ -82,7 +82,6 @@ The helper modules under `backend/convex/testing/` define the plain `async` func
 These functions enforce validation that matches production behavior. A few examples:
 
 - `insertSeedEvent` rejects published events under non-published organizers
-- `insertSeedResaleListing` rejects listings for non-valid tickets or events with resale disabled
 - `insertSeedOrder` resolves trust source based on event visibility and vetting config
 - `insertSeedTicket` updates inventory counts and roster projections
 
@@ -99,8 +98,8 @@ All 11 functions:
 | `insertSeedGuestSession`        | `guest_sessions`                                         |
 | `insertSeedMagicLink`           | `magic_links`                                            |
 | `insertSeedMagicLinkRedemption` | `magic_link_redemption_log`, syncs derived state         |
-| `insertSeedResaleListing`       | `resale_listings`                                        |
 | `insertSeedAuditLog`            | `adminAuditLogs`                                         |
+| `insertSeedAdminInvite`         | `admin_invites`                                          |
 
 The exported `api.testing.*` helpers (e.g., `seedEvent`, `seedTicket`) are for tests and local E2E only. If you need to change how an entity is created, change the shared function -- not the wrapper. If remote seed scripts need a new operation, add it to the curated `backend/convex/seed/` facade instead of authorizing broader `api.testing.*` access.
 
@@ -161,8 +160,6 @@ Gaps are intentional. The "not covered" table explains why.
 | Refunded order                            | Charlie on Spring Fundraiser                                                   |
 | Shared-trust purchase                     | Barney on Night Market (via Anfangszeit trust)                                 |
 | Guest checkout (no account)               | guest1@example.com on Backyard Sessions                                        |
-| Active resale listing                     | Barney on Low Frequency                                                        |
-| Cancelled resale listing                  | Kim on Rooftop Listening                                                       |
 | Approved application                      | Charlie (Sister City), Nomi (Anfangszeit)                                      |
 | Pending application                       | Tobias (Sister City)                                                           |
 | Rejected application                      | Tobias (Anfangszeit)                                                           |
@@ -177,7 +174,6 @@ Gaps are intentional. The "not covered" table explains why.
 | Trust link between communities            | Sister City trusts Anfangszeit                                                 |
 | Sliding scale pricing                     | Concrete & Wax (min 1500, max 4000)                                            |
 | Max tickets per user                      | Backyard Sessions (limit 2)                                                    |
-| Event with resale enabled                 | Concrete & Wax, Low Frequency, Rooftop Listening                               |
 | Notification prefs (digest + all)         | Kim digest on Anfangszeit, Nomi all on Sister City                             |
 | Marketing opt-out                         | Tobias (globalMarketingOptOut)                                                 |
 | Scheduled marketing email                 | Concrete & Wax announcement                                                    |
@@ -185,10 +181,9 @@ Gaps are intentional. The "not covered" table explains why.
 
 ### Not covered (and why)
 
-| State                                    | Reason                                                                                                                         |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Completed resale (buyer receives ticket) | Resale completion involves Stripe refund flows that can't run without a live payment. Covered in E2E tests with mocked Stripe. |
-| Multiple communities per admin           | Would add complexity without testing a distinct code path. Nomi already shows multi-role (admin + scanner).                    |
-| Released orders / release reasons        | Millisecond-lived transitional states created by timeout or cancellation flows. Not meaningful in a static demo.               |
-| Processing/failed Stripe states          | Transient error-recovery states driven by Stripe webhooks.                                                                     |
-| Dispute financial events                 | Stripe webhook-driven. Covered in `backend/convex/orders/core.test.ts`.                                                        |
+| State                             | Reason                                                                                                           |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Multiple communities per admin    | Would add complexity without testing a distinct code path. Nomi already shows multi-role (admin + scanner).      |
+| Released orders / release reasons | Millisecond-lived transitional states created by timeout or cancellation flows. Not meaningful in a static demo. |
+| Processing/failed Stripe states   | Transient error-recovery states driven by Stripe webhooks.                                                       |
+| Dispute financial events          | Stripe webhook-driven. Covered in `backend/convex/orders/core.test.ts`.                                          |

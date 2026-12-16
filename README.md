@@ -40,7 +40,7 @@ We're a queer collective in San Francisco who built this because nothing else fi
 - **Event management**: create events with ticket tiers (including sliding-scale and NOTAFLOF (no one turned away for lack of funds)), and capacity limits. Events can be public or members-only.
 - **Payments**: Stripe Connect handles processing. Each organizer connects their own Stripe account. The platform never touches card data.
 - **Digital tickets**: QR code tickets with real-time validation at the door
-- **Resale and transfers**: when an event sells out, ticket holders can resell or transfer. Buyers can subscribe to resale notifications.
+- **Ticket transfers**: hand a ticket to another account by email. The transfer is immediate and irreversible; any money between the two people happens outside the platform.
 - **Guest checkout**: buy tickets with just an email. No account required. (for public events only)
 - **Magic links**: organizers can create invite links that automatically vet and approve the recipient on redemption
 - **Check-in**: mobile-first QR scanner for gate staff, with audit logging, separate door staff roles (no more sharing admin credentials!)

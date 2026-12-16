@@ -145,7 +145,7 @@ Source of truth:
 
 **Behavior:** Event broadcasts (`api.events.broadcasts.send`) are also delivered
 to recipients who join the audience after the send. Primary order completion,
-resale settlement, and guest-list adds each schedule
+ticket transfer, and guest-list adds each schedule
 `internal.events.broadcasts.deliverMissed`, which sends every broadcast the
 recipient's normalized email has not yet received, oldest-first.
 
@@ -157,7 +157,7 @@ which broadcast. Rows are never cleaned up; the durable dedup is the point.
 Source of truth:
 
 - `backend/convex/events/_impl/broadcasts_handlers.ts` — send fan-out and `deliverMissedBroadcasts`
-- `backend/convex/lib/orders/complete.ts`, `backend/convex/lib/resale/settlement.ts`, `backend/convex/events/_impl/guests.ts` — scheduling triggers
+- `backend/convex/lib/orders/complete.ts`, `backend/convex/tickets/transfers.ts`, `backend/convex/events/_impl/guests.ts` — scheduling triggers
 
 ### Backfill after deploy
 

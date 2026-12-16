@@ -35,11 +35,7 @@ Refunds are handled by each community's admins — there's no platform-wide refu
 
 ## I can't make it — can I give my ticket to someone else?
 
-You can't transfer a ticket directly, but you can [list it for resale](./resale-and-waitlist.md). Someone else buys it at face value, you get your money back, and they get a fresh ticket.
-
-## What's the waitlist?
-
-If an event is sold out, you can subscribe to resale notifications. When someone lists a ticket for resale, you'll get an email. It's first come, first served — subscribing doesn't reserve anything. More in the [Resale and waitlist](./resale-and-waitlist.md) guide.
+Yes. From your Tickets page, open the ticket and use the transfer option. Enter the recipient's account email and confirm in the dialog. The transfer is immediate and can't be undone: your QR stops working and theirs works from that moment. The recipient needs a Braket account that can get into the event. Any money between you two is settled outside Braket.
 
 ## How do I change my email or password?
 

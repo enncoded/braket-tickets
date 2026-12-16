@@ -43,10 +43,10 @@ When investigating a ticketing incident, check these in order:
 
 ### Quick invariants
 
-- Purchases and new resale listings are blocked once the event has ended: at `events.endDate` when set, otherwise at midnight (platform event timezone, `America/Los_Angeles`) after `events.date`. A customer seeing "This event has already occurred" mid-event usually means the event is missing an `endDate` that crosses midnight — see `hasEventEnded` in [shared/event-time.ts](../../shared/event-time.ts) and the gates in [backend/convex/lib/orders/access.ts](../../backend/convex/lib/orders/access.ts).
+- Purchases are blocked once the event has ended: at `events.endDate` when set, otherwise at midnight (platform event timezone, `America/Los_Angeles`) after `events.date`. A customer seeing "This event has already occurred" mid-event usually means the event is missing an `endDate` that crosses midnight — see `hasEventEnded` in [shared/event-time.ts](../../shared/event-time.ts) and the gates in [backend/convex/lib/orders/access.ts](../../backend/convex/lib/orders/access.ts).
 - Primary remaining inventory = `events.totalTickets - event_inventory.soldCount - event_inventory.heldCount`
-- `ticket_orders.state = open` means the order currently holds inventory or a resale listing
-- `ticket_orders.state = completed` means tickets were issued or resale completed
+- `ticket_orders.state = open` means the order currently holds inventory
+- `ticket_orders.state = completed` means tickets were issued
 - `ticket_orders.state = released` means the hold is gone and the order no longer blocks inventory
 - For primary orders, `event_inventory.heldCount` should equal the sum of open primary `ticket_orders.quantity` for the event
 - Refund/dispute status is derived from `order_financial_events` and ticket state, not from mutable order summary fields
@@ -91,7 +91,6 @@ pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true}
 ```
 
 - If this is a primary order, verify `event_inventory.heldCount` decreases after release.
-- If this is a resale order, verify the listing returns to `status = "listed"` and `pendingOrderId` clears.
 - If there are no open primary orders but `event_inventory.heldCount` is still positive, check for counter drift:
 
 ```bash
@@ -155,7 +154,7 @@ pnpm convex run --prod orders:syncCheckoutSession '{"checkoutSessionId":"<checko
 ### Apply the expected policy
 
 - If primary inventory is still available and the event is still valid, fulfill the order
-- If inventory is no longer available, the event is paused/cancelled/past, or the resale listing is no longer valid, auto-refund
+- If inventory is no longer available, or the event is paused/cancelled/past, auto-refund
 - Always record the anomaly in `order_financial_events`
 - Acknowledge Stripe once the event is durably recorded, except when capture
   or refund settlement is still missing Stripe BalanceTransaction data; those
@@ -166,7 +165,7 @@ pnpm convex run --prod orders:syncCheckoutSession '{"checkoutSessionId":"<checko
 ### Resolution
 
 1. Inspect `ticket_orders.releaseReason`
-2. Inspect current `event_inventory` or `resale_listings` state
+2. Inspect current `event_inventory` state
 3. Confirm whether the system already created:
    - `payment_captured`, or
    - `late_payment_after_release` + `payment_refunded`
@@ -241,8 +240,7 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
    - `connectedAccountNetCents` on Connect refund rows
 3. Check Stripe Dashboard for the charge/refund IDs
 4. Confirm ticket state:
-   - primary refunds should move affected tickets to `refunded`
-   - resale refunds should not alter primary inventory counts
+   - refunds should move affected tickets to `refunded`
 
 ### Resolution
 
@@ -287,7 +285,7 @@ Behavior:
   - late-success payments after release auto-refund
 - `cancelled`
   - blocks new orders and checkout starts
-  - releases open primary and resale orders
+  - releases open primary orders
   - late-success payments auto-refund
 
 Avoid disabling Stripe secrets as an emergency stop unless the payment provider itself is the incident. Pausing or cancelling the event preserves clearer state and cleaner recovery.

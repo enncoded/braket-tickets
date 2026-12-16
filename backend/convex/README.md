@@ -19,7 +19,6 @@ convex/
 ├── marketing/            # Marketing functions (feature folder)
 ├── orders/               # Order functions (feature folder)
 ├── payments/             # Payment/refund functions (feature folder)
-├── resale/               # Resale functions (feature folder)
 ├── stripe/               # Stripe functions (feature folder)
 ├── http/                 # HTTP handlers + router glue (feature folder)
 ├── root_admin/           # Root-admin-only surfaces (feature folder)
@@ -102,7 +101,7 @@ Avoid this direction:
 
 - one top-level API file importing helpers from another top-level API file
 
-If code in `convex/resale/listings.ts` wants a helper from `convex/payments/refunds.ts`, that helper should move into `convex/lib/payments/**` or `convex/lib/**` first.
+If code in `convex/orders/core.ts` wants a helper from `convex/payments/refunds.ts`, that helper should move into `convex/lib/payments/**` or `convex/lib/**` first.
 
 ## When To Extract
 

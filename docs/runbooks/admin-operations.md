@@ -49,7 +49,6 @@ These are the current check-in failure messages:
 - `Guest already checked in at <time>`
 - `This ticket is being refunded. It can no longer be checked in.`
 - `Ticket QR Code has been replaced. Ask the attendee to open their latest ticket.`
-- `RESALE IN PROGRESS — This ticket is currently being purchased by another user. The ticket holder has listed this ticket for resale. Do NOT allow entry.`
 
 `Ticket QR Code has been replaced` means the attendee scanned a PDF generated before the ticket's scan token was assigned. The ticket is still valid; ask them to open `/tickets` and scan the on-screen QR.
 
@@ -72,7 +71,6 @@ For a ticket incident, inspect these tables in order:
 
 1. `tickets`
 2. `events`
-3. `resale_listings`
 
 For a guest incident, inspect these tables:
 
@@ -82,9 +80,6 @@ For a guest incident, inspect these tables:
 Keep these verified behaviors in mind:
 
 - root admins, event admins, and scanners for that specific event can check in
-- a `listed` resale listing is auto-cancelled so the seller can check in
-- a `pending` resale listing blocks entry
-- a ticket with an in-flight refund claim cannot be listed for resale, and an active resale listing blocks an admin refund claim; resolve the listing or the claim first
 - a successful ticket check-in sets the ticket status to `used`
 - a successful guest check-in sets `checkedInAt` and `checkedInBy`
 
@@ -199,11 +194,10 @@ If an export succeeds but the file contents look wrong, inspect the export actio
 
 ## Handle oversized management data
 
-The admin event management page loads three per-surface Convex actions, each delegating to `backend/convex/events/_impl/management.ts`. Every action writes an `event.management.view` audit log before returning data:
+The admin event management page loads two per-surface Convex actions, each delegating to `backend/convex/events/_impl/management.ts`. Every action writes an `event.management.view` audit log before returning data:
 
 - `events/management.getManagementSummary` (action) — summary, revenue, tier counts, sales-by-day, check-in stats
 - `events/management.getManagementPurchases` (action) — completed orders with financial + ticket summaries
-- `events/management.getManagementResale` (action) — resale listings, resale metrics, notification subscribers
 
 Guests are served separately by `guests.listByEvent` (reactive query).
 
@@ -213,8 +207,6 @@ Each surface fails closed when its own dataset would otherwise be truncated and 
 - guests: 5,000 rows (`guests.listByEvent`)
 - orders: 10,000 rows (purchases)
 - order financial events: 20,000 rows (summary + purchases)
-- resale listings: 5,000 rows (resale)
-- resale notifications: 1,000 rows (resale)
 
 When a cap is hit, the affected query throws `MANAGEMENT_DATA_TOO_LARGE` and includes the dataset name plus the limit in the error payload. Treat that as intentional protection against partial analytics, not as a transient outage.
 

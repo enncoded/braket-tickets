@@ -419,93 +419,13 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 - Route: [tickets.component.ts](frontend/src/app/features/tickets/pages/tickets/tickets.component.ts)
 - Backend: [tickets/public.ts](backend/convex/tickets/public.ts) (`getMyTickets`, `get`), [tickets/actions.ts](backend/convex/tickets/actions.ts) (`generateTicketPdf`, `getMyTicketPdf`)
 
-### 3.6 Subscribe to resale availability for a sold-out event
-
-**Who**: members who want a ticket to a sold-out event.
-**Criticality**: revenue. Demand capture for resale, and the only path most buyers will use to get into a sold-out show.
-**Entry points**: `/events/:id` (resale section visible when sold out).
-**Successful outcome**: the user is subscribed and will be emailed when a resale ticket is listed for that event.
-
-**Path**
-
-1. User opens a sold-out event page.
-2. User clicks "Get notified" on the resale section.
-3. A subscription record is created. When sellers list tickets, subscribers are emailed.
-4. User can unsubscribe from the same control or via the email's footer link.
-
-**Failure modes**
-
-- User is already subscribed: the button reflects the subscribed state.
-- Buyer is themselves a seller for this event: subscription is allowed but they cannot buy their own listing.
-
-**Code anchors**
-
-- Component: [event-details.component.ts](frontend/src/app/features/tickets/pages/event-details/event-details.component.ts)
-- Backend: [resale/listings.ts](backend/convex/resale/listings.ts) (`subscribeToResaleNotifications`, `unsubscribeFromResaleNotifications`)
-- Email: `resaleAvailableTemplate` in [email/templates.ts](backend/convex/email/templates.ts)
-
 ---
 
-## 4. Release a ticket you can't use, or get into one for a sold-out event
+## 4. Hand a ticket to someone else
 
-_Reselling a ticket, or handing one to someone else._
+_One ticket, two people, and a decision that cannot be taken back once it is made._
 
-Resale is how buyers get into sold-out events and how sellers recoup costs when plans change. Both sides have to work for either to feel safe. A transfer is the same problem without money in it: one ticket, two people, and a decision that cannot be taken back once it is made.
-
-### 4.1 List a ticket for resale (and cancel a listing)
-
-**Who**: ticket holders for events that have resale enabled.
-**Criticality**: revenue. Listing is the seller-side input to resale supply.
-**Entry points**: `/tickets`.
-**Successful outcome**: the listing is in the FIFO queue. When a buyer purchases, the seller is refunded the original price minus the event's resale fee, and the original ticket transitions to transferred.
-
-**Path**
-
-1. User opens a ticket on `/tickets` and clicks "List for resale."
-2. The system validates: the user owns the ticket, it is valid (not used or refunded), the ticket still carries the purchase it came from (`orderId`), the event has resale enabled, no existing active listing exists, sales have not ended, and the event has not occurred.
-3. A listing is created with status `listed` and enters the queue.
-4. While listed, the seller can cancel the listing. Cancellation removes it from the queue. The original ticket remains theirs.
-5. When a buyer purchases the ticket, the listing transitions to completed. The seller is refunded (minus the event's resale fee) and their original ticket is marked transferred.
-
-A transferred ticket has no order and cannot be listed on the platform. The platform does not handle money between users; any payment is settled outside it.
-
-**Failure modes**
-
-- Validation fails at step 2: the user sees the specific reason.
-- Buyer abandons mid-resale-checkout: a stale-cleanup job reverts the listing back to `listed` so it returns to the queue.
-
-**Code anchors**
-
-- Route: [tickets.component.ts](frontend/src/app/features/tickets/pages/tickets/tickets.component.ts)
-- Backend: [resale/listings.ts](backend/convex/resale/listings.ts) (`listTicketForResale`, `cancelResaleListing`, `getMyResaleListings`)
-
-### 4.2 Buy a resale ticket
-
-**Who**: members of the event's community.
-**Criticality**: revenue. The buyer side of resale is how sold-out events stay accessible.
-**Entry points**: `/events/:id` (resale section, visible when the event is sold out and a listing is queued).
-**Successful outcome**: the buyer has a ticket. The seller's original ticket is marked transferred. The seller's refund is queued.
-
-**Path**
-
-1. Buyer opens a sold-out event page with at least one queued listing.
-2. Buyer clicks "Buy resale ticket." The system assigns the oldest queued listing that is not the buyer's own. Listing transitions to pending.
-3. Stripe Embedded Checkout mounts. Buyer completes payment.
-4. The new ticket is issued to the buyer. The seller's original ticket is marked transferred. The listing is marked completed. The seller's refund is processed.
-5. Buyer can view the new ticket on `/tickets`.
-
-**Failure modes**
-
-- Buyer abandons checkout: a stale-listing cron reverts the listing to `listed` and it re-enters the queue.
-- Buyer attempts to buy their own listing: blocked at assignment.
-- Multiple buyers race for the same listing: the listing transitions to `pending` on assignment, which is what serializes access. The exact race semantics depend on Convex transaction isolation; verify in code if you need a strong guarantee.
-
-**Code anchors**
-
-- Route: [event-details.component.ts](frontend/src/app/features/tickets/pages/event-details/event-details.component.ts)
-- Backend: [orders/core.ts](backend/convex/orders/core.ts) (`openResale`), [resale/listings.ts](backend/convex/resale/listings.ts)
-
-### 4.3 Send a ticket to another person
+### 4.1 Send a ticket to another person
 
 **Who**: ticket holders, on events where the recipient can already get in.
 **Criticality**: safety. A ticket is a claim on a door. Handing it to the wrong person, or having it handed to the wrong person from your account, is a failure the product makes impossible to reverse by accident: the sender confirms once, in a dialog that says so plainly.
@@ -515,18 +435,18 @@ A transferred ticket has no order and cannot be listed on the platform. The plat
 **Path**
 
 1. Sender opens their ticket on `/tickets` and enters the recipient's account email.
-2. The system checks the recipient the way it checks a buyer. Open-access events accept any account. Vetted events accept only accounts that can get in. The sender sees the email they typed and nothing else about the account.
+2. The system checks the recipient's access the same way a purchase does. Open-access events accept any account. Vetted events accept only accounts that can get in. The sender sees the email they typed and nothing else about the account.
 3. Pressing "Check recipient" opens a confirmation dialog: "Are you sure you want to transfer your ticket to <recipient email>? **You cannot undo this!**" Cancel closes the dialog and leaves the ticket, the panel and the typed address exactly as they were.
 4. Confirming runs one transaction: ownership moves to the recipient, the QR token rotates, `orderId` and `pendingTransferId` are cleared, the completed transfer row is written, the recipient gets a fresh PDF and QR by email, and the sender gets a completion receipt. The ticket disappears from the sender's list, replaced by a "Ticket sent to <recipient email>" confirmation.
 5. The recipient appears on the event roster under their own name.
-6. The recipient can transfer the ticket onward the same way. They cannot list it on the platform: the transfer cleared `orderId`, so there is no purchase behind it.
+6. The recipient can transfer the ticket onward the same way. The platform holds no purchase or price for it: the transfer cleared `orderId`, so there is nothing behind it to refund.
 
 **Failure modes**
 
 - The address has no account, or that account cannot access the event: one message covers both, so the form cannot be used to find out who has an account from the response. The lookup does more work for a known address, so response time is not constant; the message is the guarantee, not latency.
 - The sender transfers their own address: refused with the same recipient message.
 - The ticket is used, refunded, or has a refund claim in flight: refused. The holder keeps the ticket.
-- The ticket is listed for resale, or the event has ended: refused.
+- The event has ended: refused.
 - The transfer fails at confirm time: the dialog closes, the error appears under the email input, and nothing about the ticket changed.
 
 **Code anchors**
@@ -683,7 +603,7 @@ This is the organizer's full arc, from connecting Stripe to receiving the payout
 
 1. Admin opens the event editor.
 2. Admin uploads a flyer (4:5 or 1:1).
-3. Admin fills in title, start date/time, an optional end date/time, location, base price, total inventory, and ticketing options (NOTAFLOF tier with min/max, supporter tier, max tickets per user, resale enabled or not, resale fee).
+3. Admin fills in title, start date/time, an optional end date/time, location, base price, total inventory, and ticketing options (NOTAFLOF tier with min/max, supporter tier, max tickets per user).
 4. Form validates required fields, the relationship between supporter and base prices, and that any complete end date/time falls after the start.
 5. Admin optionally composes an announcement to schedule alongside publish. If provided, the system queues a marketing announcement at the chosen send time. (This is the same flow as 9.1, just initiated from the event editor.)
 6. Admin publishes. The event appears on the community's public event list and on member dashboards.
@@ -749,7 +669,7 @@ Publishing an event requires the parent community to be published. Publishing th
 **Code anchors**
 
 - Route: [event-management.ts](frontend/src/app/features/admin/pages/event-management/event-management.ts)
-- Backend: [events/management.ts](backend/convex/events/management.ts) (`getManagementSummary`, `getManagementPurchases`, `getManagementResale`)
+- Backend: [events/management.ts](backend/convex/events/management.ts) (`getManagementSummary`, `getManagementPurchases`)
 
 ### 6.5 Manage the event guest list (plus-ones, comps, VIPs)
 
@@ -1328,7 +1248,7 @@ Not every visitor is logged in. Some are deciding whether to apply; some are jus
 Some things you might expect to find but won't:
 
 - **The authorization model.** Who can do what is in code: [`backend/convex/lib/access.ts`](backend/convex/lib/access.ts) and [`backend/convex/lib/authz.ts`](backend/convex/lib/authz.ts). The CUJs assume access checks pass; they do not document the access matrix.
-- **Background cleanup crons** (stale resale listings, expired guest sessions, old audit logs, stale webhook claims, orphaned uploads). These keep the system healthy but are not user journeys. They live in [`backend/convex/crons.ts`](backend/convex/crons.ts).
+- **Background cleanup crons** (expired guest sessions, old audit logs, stale webhook claims, orphaned uploads). These keep the system healthy but are not user journeys. They live in [`backend/convex/crons.ts`](backend/convex/crons.ts).
 - **Implementation details** (table names, indexes, validator shapes, internal field names). These rot and don't help readers of this doc. The code is the source of truth.
 - **Pure infrastructure flows** (webhook claim reaper, internal queues, dedup keys). They have no user perspective and no end-to-end assertion to make.
 

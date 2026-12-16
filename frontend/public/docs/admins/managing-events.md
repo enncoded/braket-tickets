@@ -42,15 +42,13 @@ Cancelled events stick around in your admin dashboard for reference. They don't 
 
 Once an event exists, click into it from the Events tab to open the management page. This is where you run the event day-to-day.
 
-The page has a payout status banner at the top (for paid Stripe events) and five tabs:
+The page has a payout status banner at the top (for paid Stripe events) and four tabs:
 
 The **Analytics** tab shows ticket sales over time, revenue breakdown by tier, and how much capacity is left.
 
 **Buyers** lists everyone who bought a ticket — name, email, tier, payment status. This is also where you issue refunds — select a ticket, hit refund, done. See [Refunds](./refunds.md).
 
 **Guests** is your manual door list. Anyone you've added outside of ticket sales shows up here.
-
-**Resale** shows active resale listings so you can keep an eye on how many tickets are circulating.
 
 And **Email** lets you blast all ticket holders. Venue change? Schedule update? Pre-event hype? Send it from here.
 

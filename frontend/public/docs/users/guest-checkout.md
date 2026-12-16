@@ -29,8 +29,8 @@ Pull up the ticket from your confirmation email and show the QR code to door sta
 
 Guest checkout is quick, but it comes with trade-offs.
 
-Your ticket lives in your email — there's no Tickets page or dashboard to manage it from. You can't list a guest ticket for resale, and guest checkout only works for public events (private events need an account and community vetting). If something comes up after purchase, you'll need to reach out to the event organizer directly.
+Your ticket lives in your email — there's no Tickets page or dashboard to manage it from. You can't transfer a guest ticket to another account, and guest checkout only works for public events (private events need an account and community vetting). If something comes up after purchase, you'll need to reach out to the event organizer directly.
 
 ## When to make an account instead
 
-If you're planning to attend more than one event, or the events you're eyeing are private, [creating an account](./getting-started.md) is worth the minute it takes. Dashboard, resale, and vetting stay together.
+If you're planning to attend more than one event, or the events you're eyeing are private, [creating an account](./getting-started.md) is worth the minute it takes. Dashboard, vetting, and ticket transfers stay together.

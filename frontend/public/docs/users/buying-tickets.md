@@ -31,13 +31,13 @@ Payment happens right on the page — you won't get redirected anywhere. Enter y
 
 Free events skip the payment step entirely. Just grab your ticket.
 
-If an event is sold out but has resale tickets available, you'll see those instead. Resale tickets are always at the original price, one at a time. See [Resale and waitlist](./resale-and-waitlist.md).
+Sold out means sold out — ticket sales stop when the last ticket is gone.
 
 ## No account? No problem
 
 Public events support guest checkout. Enter your email, pay, and your ticket gets delivered to your inbox. No account creation needed.
 
-Guest tickets can't be resold and won't show up in a dashboard, but they get the job done. If you want the full experience, [creating an account](./getting-started.md) takes about a minute.
+Guest tickets can't be transferred to another account and won't show up in a dashboard, but they get the job done. If you want the full experience, [creating an account](./getting-started.md) takes about a minute.
 
 More on this in [Guest checkout](./guest-checkout.md).
 
@@ -55,4 +55,4 @@ If you bought as a guest, pull up the ticket from your confirmation email instea
 
 ## Can't make it?
 
-List your ticket for resale if your plans change. Someone on the waitlist gets notified, and if they buy it, you get your money back. See [Resale and waitlist](./resale-and-waitlist.md).
+Hand the ticket to someone else from your Tickets page. Open the ticket, enter the recipient's account email, and confirm. The transfer is immediate and can't be undone: their QR replaces yours the moment you confirm. The recipient needs a Braket account that can get into the event, and any money between the two of you is settled outside Braket.

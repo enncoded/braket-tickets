@@ -27,14 +27,11 @@ This reference documents the payment and ticketing edge cases that shape checkou
 
 ### Expected Result
 
-| Order Kind | Post-expiry result                                                        |
-| ---------- | ------------------------------------------------------------------------- |
-| primary    | `ticket_orders.state = released`, `event_inventory.heldCount` decremented |
-| resale     | `ticket_orders.state = released`, listing returned to `status = "listed"` |
+`ticket_orders.state = released` with `event_inventory.heldCount` decremented.
 
 ### Risk
 
-The scheduled release or webhook can be delayed, temporarily leaving the order open and inventory/listing held longer than intended.
+The scheduled release or webhook can be delayed, temporarily leaving the order open and inventory held longer than intended.
 
 ### Mitigation
 
@@ -47,7 +44,7 @@ The scheduled release or webhook can be delayed, temporarily leaving the order o
 ### Runtime Behavior
 
 - the order remains `open`
-- inventory or resale listing remains reserved until expiry
+- inventory remains reserved until expiry
 - embedded Checkout can be resumed using the existing Checkout Session bound to the order
 - landing-page sync and Stripe webhooks can both complete the order if payment succeeded
 
@@ -107,12 +104,6 @@ Before any settlement logic runs, the webhook handler verifies `session.payment_
 - ticket sales are not paused
 - `event_inventory` still has enough remaining capacity
 
-### Resale fulfill conditions
-
-- event is still sold out
-- listing is still valid for this exact order
-- seller ticket is still transferable
-
 ### Fallback
 
 If those conditions fail:
@@ -151,7 +142,6 @@ If those conditions fail:
 ### Important rules
 
 - primary refunds decrement `event_inventory.soldCount` only for tickets transitioning from `valid` or `used` to `refunded`
-- resale refunds do not change primary sold/held counters
 - disputes append financial events but do not change inventory unless ticket entitlement is explicitly revoked
 
 ### Operational risk
