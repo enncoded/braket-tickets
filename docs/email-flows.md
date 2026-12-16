@@ -464,7 +464,7 @@ Keep transactional subjects plain, especially verification, password reset, emai
 1. **Welcome Email** - After successful verification (separate from verification email)
 2. **Purchase Receipt** - Detailed receipt with line items, taxes, etc.
 3. **Event Reminder** - 24h/1h before event starts
-4. **Refund Confirmation** - Not planned: refunds are issued outside the app, so Braket does not send a refund email. Organizers refund in Stripe or their own tool.
+4. **Refund Confirmation** - When payment is refunded
 5. **Account Security Alert** - Password changed, new login from new device
 6. **Event Cancellation** - When an event is cancelled
 
@@ -477,6 +477,7 @@ Ticket transfer notifications are implemented. See sections 9 and 10.
 
 export function welcomeTemplate(userName: string): EmailTemplate { ... }
 export function eventReminderTemplate(event: Event, hoursUntil: number): EmailTemplate { ... }
+export function refundConfirmationTemplate(payment: Payment): EmailTemplate { ... }
 export function securityAlertTemplate(action: string): EmailTemplate { ... }
 ```
 

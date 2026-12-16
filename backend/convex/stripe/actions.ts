@@ -17,6 +17,7 @@ import {
   createConnectedAccountImpl,
   ingestExternalPayoutByIdImpl,
   processScheduledPayoutsImpl,
+  processStripeRefundImpl,
   refreshConnectedAccountStatusImpl,
   startTicketOrderCheckoutSessionImpl,
   syncTicketOrderCheckoutSessionImpl,
@@ -51,6 +52,27 @@ export const syncTicketOrderCheckoutSession = internalAction({
   returns: checkoutStatusValidator,
   handler: async (ctx, args) => {
     return await syncTicketOrderCheckoutSessionImpl(ctx, args);
+  },
+});
+
+export const processStripeRefund = internalAction({
+  args: {
+    paymentIntentId: v.string(),
+    amountCents: v.number(),
+    reason: v.optional(v.string()),
+    idempotencyKey: v.string(),
+    connectedAccountId: v.optional(v.string()),
+    refundApplicationFee: v.optional(v.boolean()),
+  },
+  returns: v.object({
+    success: v.boolean(),
+    refundId: v.string(),
+    processorFeeCents: v.optional(v.number()),
+    platformFeeCents: v.optional(v.number()),
+    connectedAccountNetCents: v.optional(v.number()),
+  }),
+  handler: async (ctx, args) => {
+    return await processStripeRefundImpl(ctx, args);
   },
 });
 

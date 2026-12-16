@@ -7,6 +7,41 @@ import {
 } from './financial_events';
 import {patchOrderState} from './release';
 
+export async function markLateInvalidRefundedState(
+  ctx: MutationCtx,
+  args: {
+    orderId: Id<'ticket_orders'>;
+    stripeRefundId?: string;
+    stripeEventId?: string;
+    refundedAmountCents: number;
+    processorFeeCents?: number;
+    platformFeeCents?: number;
+    connectedAccountNetCents?: number;
+    now?: number;
+  },
+): Promise<void> {
+  const order = await ctx.db.get('ticket_orders', args.orderId);
+  if (!order) {
+    return;
+  }
+
+  // Idempotent via stripeRefundId (or stripeEventId) dedupe in appendFinancialEvent.
+  await appendFinancialEvent(ctx.db, {
+    orderId: order._id,
+    eventId: order.eventId,
+    kind: 'payment_refunded',
+    amountCents: args.refundedAmountCents,
+    stripePaymentIntentId: order.stripePaymentIntentId,
+    stripeChargeId: order.stripeChargeId,
+    stripeRefundId: args.stripeRefundId,
+    stripeEventId: args.stripeEventId,
+    processorFeeCents: args.processorFeeCents,
+    platformFeeCents: args.platformFeeCents,
+    connectedAccountNetCents: args.connectedAccountNetCents,
+    occurredAt: args.now,
+  });
+}
+
 export async function prepareLateInvalidRefundState(
   ctx: MutationCtx,
   args: {

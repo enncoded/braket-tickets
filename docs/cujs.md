@@ -862,31 +862,32 @@ Publishing an event requires the parent community to be published. Publishing th
 
 Event cancellation is not part of the current canonical release coverage. The backend can represent a cancelled event, release open orders, and cancel scheduled marketing, but no frontend action exposes that transition. A future implementation must pair the status change with buyer communication, the [Event Change Refunds](runbooks/event-change-refunds.md) playbook, and late-payment safety. This pre-existing gap is deferred rather than a regression in this release.
 
-### 6.9 Refund a purchase (outside the app)
+### 6.9 Refund a purchase
 
 **Who**: community admins.
 **Criticality**: revenue, safety. Refund correctness affects financial records and trust.
-**Entry points**: Stripe Dashboard for Braket payments; the organizer's own payment tool for off-platform money. There is no in-app refund action.
-**Successful outcome**: the customer's money is returned according to the applicable refund policy, and the app reconciles the Stripe refund so the tickets are cancelled and inventory is freed.
+**Entry points**: event management page, user management surface.
+**Successful outcome**: the customer's money is returned according to the applicable refund policy, affected tickets are cancelled, and inventory is freed.
 
 **Path**
 
-1. Admin locates the purchase in the event management purchases panel (read-only for money).
-2. Admin issues the refund in the Stripe Dashboard against the order's charge/PaymentIntent, on the correct account (platform or connected), for the amount the policy owes. Off-platform money is returned directly by the organizer.
-3. Stripe processes the refund.
-4. Stripe's `charge.refunded` webhook writes `order_financial_events.kind = "payment_refunded"`, cancels the matching tickets, and updates inventory. This is read-only reconciliation; the app never calls the Stripe refund API.
-5. The operator records the refund in the support case. Braket does not email a refund confirmation.
+1. Admin locates the purchase.
+2. Admin chooses the refund type:
+   - **Standard**: refunds only unused tickets, preserves used ones.
+   - **Force**: refunds all remaining balance regardless of used tickets.
+   - **Single ticket**: refunds one ticket from a multi-ticket order.
+3. The system validates that the payment is refundable and there is balance to refund.
+4. Stripe processes the refund. Refunded tickets are cancelled. Inventory is updated.
+5. The customer is emailed confirmation.
 
 **Failure modes**
 
-- The `charge.refunded` webhook does not land: reconcile manually per [Reconcile revenue](runbooks/payments.md#reconcile-revenue).
-- Chargeback: tracked through the dispute path, not the refund path.
-- Money owed to a resale seller: paid outside the app; the app only records the amount for reporting.
+- External refund (admin clicked refund in Stripe dashboard instead): backend reconciles via webhooks.
+- Chargeback: tracked through dispute path, not the refund path.
 
 **Code anchors**
 
-- Webhook accounting: [stripe/_impl/webhook_dispatch.ts](backend/convex/stripe/_impl/webhook_dispatch.ts) (`handleChargeRefunded`) → [orders/_impl/core_handlers.ts](backend/convex/orders/_impl/core_handlers.ts) (`applyExternalRefundHandler`)
-- Runbook: [Event Change Refunds](runbooks/event-change-refunds.md)
+- Backend: [payments/refunds.ts](backend/convex/payments/refunds.ts) (`refund`, `forceRefundAll`, `refundTicket`)
 
 ### 6.10 Receive scheduled payouts
 

@@ -156,6 +156,53 @@
                 }
                 Ticket
               </button>
+              <button
+                type="button"
+                z-button
+                zType="ghost"
+                zSize="sm"
+                (click)="refundPayment(purchase)"
+                [zDisabled]="
+                  isPurchaseRefunding(purchase.id) ||
+                  !canRefundPayment(purchase)
+                "
+                [attr.aria-busy]="isRefunding() === purchase.id"
+                data-testid="refund-payment-action"
+                [attr.data-purchase-id]="purchase.id"
+                class="ml-1 text-destructive-text hover:bg-destructive/10"
+                [attr.aria-label]="
+                  (purchase.amount === 0
+                    ? 'Cancel tickets for '
+                    : 'Refund payment for ') + buyerActionLabel(purchase)
+                "
+              >
+                @if (isRefunding() === purchase.id) {
+                  <z-icon zType="loader-circle" class="animate-spin" />
+                }
+                {{ purchase.amount === 0 ? 'Cancel' : 'Refund' }}
+              </button>
+              @if (canForceRefundAll(purchase)) {
+                <button
+                  type="button"
+                  z-button
+                  zType="ghost"
+                  zSize="sm"
+                  (click)="forceRefundAll(purchase)"
+                  [zDisabled]="isPurchaseRefunding(purchase.id)"
+                  [attr.aria-busy]="isRefunding() === purchase.id"
+                  data-testid="force-refund-all-action"
+                  [attr.data-purchase-id]="purchase.id"
+                  class="ml-1 text-destructive-text hover:bg-destructive/10"
+                  [attr.aria-label]="
+                    'Force refund all tickets for ' + buyerActionLabel(purchase)
+                  "
+                >
+                  @if (isRefunding() === purchase.id) {
+                    <z-icon zType="loader-circle" class="animate-spin" />
+                  }
+                  Force Refund All
+                </button>
+              }
             </td>
           </tr>
           @if (purchase.tickets.length > 1 && isPurchaseExpanded(purchase.id)) {
@@ -213,6 +260,33 @@
                           {{ ticket.tier }}
                         </span>
                       </div>
+                      @if (ticket.status === 'valid') {
+                        <button
+                          type="button"
+                          z-button
+                          zType="outline"
+                          zSize="sm"
+                          (click)="refundPurchaseTicket(purchase, ticket)"
+                          [zDisabled]="isPurchaseRefunding(purchase.id)"
+                          [attr.aria-busy]="isRefundingTicket() === ticket.id"
+                          [attr.data-testid]="'refund-ticket-' + ticket.id"
+                          class="border-destructive/30 text-destructive-text hover:bg-destructive/10"
+                          [attr.aria-label]="
+                            'Refund ticket ' +
+                            (index + 1) +
+                            ' for ' +
+                            buyerActionLabel(purchase)
+                          "
+                        >
+                          @if (isRefundingTicket() === ticket.id) {
+                            <z-icon
+                              zType="loader-circle"
+                              class="animate-spin"
+                            />
+                          }
+                          Refund
+                        </button>
+                      }
                     </div>
                   }
                 </div>
@@ -348,6 +422,30 @@
                         {{ ticket.status }}
                       </span>
                     </div>
+                    @if (ticket.status === 'valid') {
+                      <button
+                        type="button"
+                        z-button
+                        zType="outline"
+                        zSize="sm"
+                        (click)="refundPurchaseTicket(purchase, ticket)"
+                        [zDisabled]="isPurchaseRefunding(purchase.id)"
+                        [attr.aria-busy]="isRefundingTicket() === ticket.id"
+                        [attr.data-testid]="'mobile-refund-ticket-' + ticket.id"
+                        class="border-destructive/30 text-destructive-text hover:bg-destructive/10"
+                        [attr.aria-label]="
+                          'Refund ticket ' +
+                          (index + 1) +
+                          ' for ' +
+                          buyerActionLabel(purchase)
+                        "
+                      >
+                        @if (isRefundingTicket() === ticket.id) {
+                          <z-icon zType="loader-circle" class="animate-spin" />
+                        }
+                        Refund
+                      </button>
+                    }
                   </div>
                 </div>
               }
@@ -381,6 +479,52 @@
               }
               View Ticket
             </button>
+            <button
+              type="button"
+              z-button
+              zType="outline"
+              zSize="sm"
+              (click)="refundPayment(purchase)"
+              [zDisabled]="
+                isPurchaseRefunding(purchase.id) || !canRefundPayment(purchase)
+              "
+              [attr.aria-busy]="isRefunding() === purchase.id"
+              [attr.aria-label]="
+                (purchase.amount === 0
+                  ? 'Cancel tickets for '
+                  : 'Refund payment for ') + buyerActionLabel(purchase)
+              "
+              data-testid="refund-payment-action"
+              [attr.data-purchase-id]="purchase.id"
+              class="flex-1 border-destructive/30 text-destructive-text hover:bg-destructive/10"
+            >
+              @if (isRefunding() === purchase.id) {
+                <z-icon zType="loader-circle" class="animate-spin" />
+              }
+              {{ purchase.amount === 0 ? 'Cancel' : 'Refund' }}
+            </button>
+            @if (canForceRefundAll(purchase)) {
+              <button
+                type="button"
+                z-button
+                zType="outline"
+                zSize="sm"
+                (click)="forceRefundAll(purchase)"
+                [zDisabled]="isPurchaseRefunding(purchase.id)"
+                [attr.aria-busy]="isRefunding() === purchase.id"
+                data-testid="force-refund-all-action"
+                [attr.data-purchase-id]="purchase.id"
+                class="w-full border-destructive/30 text-destructive-text hover:bg-destructive/10"
+                [attr.aria-label]="
+                  'Force refund all tickets for ' + buyerActionLabel(purchase)
+                "
+              >
+                @if (isRefunding() === purchase.id) {
+                  <z-icon zType="loader-circle" class="animate-spin" />
+                }
+                Force Refund All
+              </button>
+            }
           </div>
         </div>
       </z-card>

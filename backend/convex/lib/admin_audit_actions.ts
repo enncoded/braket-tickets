@@ -63,8 +63,6 @@ export const ADMIN_AUDIT_ACTIONS = {
     'organizer.setPlatformOrganizer:false',
   ORGANIZER_SET_PLATFORM_ORGANIZER_TRUE: 'organizer.setPlatformOrganizer:true',
   ORGANIZER_UPDATE: 'organizer.update',
-  // No current producer — in-app refunds were removed; refunds happen outside
-  // the app. Kept so historical adminAuditLogs rows continue to read-validate.
   PAYMENT_FORCE_REFUND_ALL: 'payment.force-refund-all',
   PAYMENT_REFUND: 'payment.refund',
   TICKET_CHECK_IN: 'ticket.check-in',
