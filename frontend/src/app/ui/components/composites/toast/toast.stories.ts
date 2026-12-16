@@ -23,8 +23,7 @@ import {ZardButtonComponent} from '@ui/components/primitives/button/button.compo
         </h3>
         <p class="max-w-2xl text-sm text-muted-foreground">
           These messages mirror the short-lived feedback users and admins
-          actually see across account settings, guest-ticket delivery, and
-          resale actions.
+          actually see across account settings and guest-ticket delivery.
         </p>
       </div>
 
@@ -34,9 +33,6 @@ import {ZardButtonComponent} from '@ui/components/primitives/button/button.compo
         </button>
         <button z-button zType="secondary" (click)="showTicketSent()">
           Guest ticket sent
-        </button>
-        <button z-button zType="outline" (click)="showResaleSubscribed()">
-          Resale subscribed
         </button>
         <button z-button zType="destructive" (click)="showBroadcastFailed()">
           Broadcast failed
@@ -54,13 +50,6 @@ class ToastAppFlowsComponent {
 
   showTicketSent(): void {
     this.toastService.success('Ticket sent successfully');
-  }
-
-  showResaleSubscribed(): void {
-    this.toastService.show({
-      message: "You'll be notified when a resale ticket becomes available",
-      type: 'info',
-    });
   }
 
   showBroadcastFailed(): void {
@@ -211,7 +200,7 @@ export const Default: Story = {
     docs: {
       description: {
         story:
-          'App-proven short feedback messages for settings, guest tickets, resale, and broadcast failures.',
+          'App-proven short feedback messages for settings, guest tickets, and broadcast failures.',
       },
     },
   },

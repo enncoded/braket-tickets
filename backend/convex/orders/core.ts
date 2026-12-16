@@ -24,7 +24,6 @@ import {
 import {
   openHandler,
   openForGuestHandler,
-  openResaleHandler,
   claimFreeTicketHandler,
   claimFreeTicketAsGuestHandler,
   startCheckoutHandler,
@@ -41,6 +40,7 @@ import {
   releaseForPaymentFailureHandler,
   prepareStripeOrderSettlementHandler,
   settlePaidOrderFromStripeHandler,
+  markLateInvalidRefundedHandler,
   recordFinancialEventHandler,
   applyExternalRefundHandler,
   clearCheckoutSessionHandler,
@@ -77,16 +77,6 @@ export const openForGuest = mutation({
   },
   returns: openOrderResultValidator,
   handler: openForGuestHandler,
-});
-
-export const openResale = mutation({
-  args: {
-    eventId: v.id('events'),
-    tier: tierValidator,
-    totalAmount: v.number(),
-  },
-  returns: openOrderResultValidator,
-  handler: openResaleHandler,
 });
 
 export const claimFreeTicket = mutation({
@@ -307,6 +297,20 @@ export const settlePaidOrderFromStripe = internalAction({
   handler: settlePaidOrderFromStripeHandler,
 });
 
+export const markLateInvalidRefunded = internalMutation({
+  args: {
+    orderId: v.id('ticket_orders'),
+    stripeRefundId: v.string(),
+    stripeEventId: v.optional(v.string()),
+    refundedAmountCents: v.number(),
+    processorFeeCents: v.optional(v.number()),
+    platformFeeCents: v.optional(v.number()),
+    connectedAccountNetCents: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: markLateInvalidRefundedHandler,
+});
+
 export const recordFinancialEvent = internalMutation({
   args: {
     orderId: v.id('ticket_orders'),
@@ -336,9 +340,20 @@ export const applyExternalRefund = internalMutation({
     stripeRefundId: v.optional(v.string()),
     ledgerRefundAmountCents: v.optional(v.number()),
     stripeEventId: v.optional(v.string()),
+    ticketIdsToRefund: v.optional(v.array(v.id('tickets'))),
+    refundedBy: v.optional(v.id('users')),
+    lostProcessingFeeCents: v.optional(v.number()),
     processorFeeCents: v.optional(v.number()),
     platformFeeCents: v.optional(v.number()),
     connectedAccountNetCents: v.optional(v.number()),
+    auditAction: v.optional(
+      v.union(
+        v.literal('payment.refund'),
+        v.literal('payment.force-refund-all'),
+        v.literal('ticket.refund'),
+      ),
+    ),
+    auditSource: v.optional(v.string()),
   },
   returns: v.null(),
   handler: applyExternalRefundHandler,

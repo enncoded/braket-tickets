@@ -115,7 +115,10 @@ export const confirmTransfer = mutation({
 
     // A refund committed to Stripe but not yet applied owns this ticket. The
     // transfer refuses rather than moving a seat whose money is in flight.
-    // (No code writes the marker any more; legacy rows may still carry it.)
+    if (ticket.refundInProgressAt !== undefined) {
+      throwConflict('This ticket is being refunded');
+    }
+
     const {user: recipient, collision} = await lookupUserByNormalizedEmail(
       ctx,
       recipientEmail,

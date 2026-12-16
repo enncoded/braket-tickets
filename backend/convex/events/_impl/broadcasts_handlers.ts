@@ -522,7 +522,7 @@ export async function sendBroadcast(
 
 /**
  * Catch-up path for recipients who join an event's broadcast audience after
- * a send (late primary purchase, resale purchase, late guest add). Sends
+ * a send (late primary purchase, late guest add). Sends
  * every broadcast the email has no `eventBroadcastDeliveries` row for,
  * oldest-first, recording a `catchup` row per send in the same transaction.
  *

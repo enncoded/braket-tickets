@@ -7,11 +7,7 @@ import {
   loadManagementDatasetWithinLimit,
   runManagementDatasetLoaders,
 } from '../../lib/management_limits';
-import type {
-  ManagementPurchases,
-  ManagementResaleData,
-  ManagementSummary,
-} from './types';
+import type {ManagementPurchases, ManagementSummary} from './types';
 import {summarizeEventOrderFinancials} from '../../lib/orders/financial_reporting';
 import {toEventDocShape} from '../../lib/events/read_models';
 import {
@@ -382,32 +378,5 @@ export async function buildManagementPurchases(
   return {
     event: toEventDocShape(event),
     purchases,
-  };
-}
-
-/**
- * Historical admin resale surface. The resale subsystem is deleted, so this
- * returns an empty shape for one release while the frontend still calls it;
- * the next frontend release drops the tab and this function.
- */
-export async function buildManagementResale(
-  ctx: QueryCtx,
-  args: ManagementAuthArgs,
-): Promise<ManagementResaleData> {
-  const {event} = await loadAndRequireManageEvent(ctx, args);
-  return {
-    event: toEventDocShape(event),
-    resaleMetrics: {
-      totalListings: 0,
-      activeListings: 0,
-      pendingListings: 0,
-      completedResales: 0,
-      cancelledListings: 0,
-      totalRefundedToSellersCents: 0,
-      totalResaleFeesCents: 0,
-      totalLostProcessingFeesCents: 0,
-      notificationSubscribers: 0,
-    },
-    resaleListings: [],
   };
 }

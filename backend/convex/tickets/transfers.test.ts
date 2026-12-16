@@ -76,6 +76,14 @@ async function seedFixture(
   return {t, organizerId, eventId, senderId, recipientId, ticketId, orderId};
 }
 
+async function seedRootAdmin(t: TestCtx): Promise<Id<'users'>> {
+  return t.mutation(api.testing.users.createUserDirectly, {
+    name: 'Refund Admin',
+    email: `refund-admin-${Math.random().toString(36).slice(2, 8)}@example.com`,
+    isRootAdmin: true,
+  });
+}
+
 function readTicket(t: TestCtx, ticketId: Id<'tickets'>) {
   return t.run(async (ctx) => ctx.db.get('tickets', ticketId));
 }
@@ -265,6 +273,26 @@ describe('ticket transfers', () => {
           recipientEmail,
         }),
       ).rejects.toThrow(/only a valid ticket/i);
+    });
+
+    it('refuses a ticket whose refund is already claimed', async () => {
+      const f = await seedFixture();
+      const recipientEmail = await emailOf(f.t, f.recipientId);
+
+      await f.t.mutation(internal.payments.refunds.claimRefundTickets, {
+        orderId: f.orderId,
+        ticketIds: [f.ticketId],
+        expectedRefundedAmountCents: 0,
+        eligibility: 'valid',
+        refundClaimKey: 'refund-claim-key-transfer',
+      });
+
+      await expect(confirm(f, recipientEmail)).rejects.toThrow(/refunded/i);
+
+      const ticket = await readTicket(f.t, f.ticketId);
+      expect(ticket?.userId).toBe(f.senderId);
+      expect(ticket?.status).toBe('valid');
+      expect(ticket?.refundInProgressAt).toBeDefined();
     });
 
     it('refuses a malformed address', async () => {
@@ -465,6 +493,27 @@ describe('ticket transfers', () => {
       // The PDF has to carry the token that now resolves at the door, not the
       // one the sender's original PDF was printed with.
       expect(context?.ticketQrCode).toBe(ticket?.qrCode);
+    });
+  });
+
+  describe('forceRefundAll after a transfer', () => {
+    it('refuses to refund an order whose ticket has moved to another user', async () => {
+      const f = await seedFixture();
+      const recipientEmail = await emailOf(f.t, f.recipientId);
+      const transferId = await confirm(f, recipientEmail);
+
+      const adminId = await seedRootAdmin(f.t);
+
+      // The transfer cleared `orderId`, so the order now reads as holding zero
+      // of the one ticket it sold. Refunding it in full would pay the transferrer
+      // back for a seat the recipient is standing on.
+      await expect(
+        f.t
+          .withIdentity({subject: adminId})
+          .action(api.payments.refunds.forceRefundAll, {orderId: f.orderId}),
+      ).rejects.toThrow(/incomplete/i);
+
+      expect((await readTransfer(f.t, transferId))?.status).toBe('completed');
     });
   });
 });

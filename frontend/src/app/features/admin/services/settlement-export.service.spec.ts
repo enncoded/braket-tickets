@@ -7,11 +7,7 @@ import {
   LOAD_PDF_EXPORT_DEPENDENCIES,
   type PdfExportDependencies,
 } from '@/features/admin/services/pdf-export-loader.token';
-import {
-  type ResaleListing,
-  type ResaleMetrics,
-  type SettlementExportInput,
-} from '../models/event-management.model';
+import {type SettlementExportInput} from '../models/event-management.model';
 import {type Id} from '@convex/_generated/dataModel';
 
 describe('SettlementExportService', () => {
@@ -146,18 +142,6 @@ describe('SettlementExportService', () => {
         notaflof: {grossCents: 0, netCents: 0, quantity: 0},
         supporter: {grossCents: 0, netCents: 0, quantity: 0},
       },
-      resaleMetrics: {
-        totalListings: 0,
-        activeListings: 0,
-        pendingListings: 0,
-        completedResales: 0,
-        cancelledListings: 0,
-        totalRefundedToSellersCents: 0,
-        totalResaleFeesCents: 0,
-        totalLostProcessingFeesCents: 0,
-        notificationSubscribers: 0,
-      },
-      resaleListings: [],
     };
   };
 
@@ -307,79 +291,6 @@ describe('SettlementExportService', () => {
     expect(summary.refundsByTier.regular).toEqual({
       quantity: 1,
       amountCents: 1000,
-    });
-  });
-
-  describe('resale appendix', () => {
-    const completedResaleListing: ResaleListing = {
-      _id: 'rl1' as Id<'resale_listings'>,
-      _creationTime: 1700000000000,
-      ticketId: 'ticket1' as Id<'tickets'>,
-      eventId: 'event1' as Id<'events'>,
-      sellerId: 'seller1' as Id<'users'>,
-      sellerName: 'Jane Seller',
-      sellerEmail: 'jane@example.com',
-      status: 'completed',
-      buyerId: 'buyer1' as Id<'users'>,
-      buyerName: 'Bob Buyer',
-      completedAt: 1700000100000,
-      resaleFeeCents: 105,
-      sellerRefundAmountCents: 2395,
-      lostProcessingFeeCents: 103,
-    };
-
-    const resaleMetricsWithCompleted: ResaleMetrics = {
-      totalListings: 2,
-      activeListings: 0,
-      pendingListings: 0,
-      completedResales: 1,
-      cancelledListings: 1,
-      totalRefundedToSellersCents: 2395,
-      totalResaleFeesCents: 105,
-      totalLostProcessingFeesCents: 103,
-      notificationSubscribers: 3,
-    };
-
-    it('should NOT add a resale page when there are no completed resales', async () => {
-      const mockData = createMockData(false);
-      jsPDFMockedAddPage.mockClear();
-      await service.export(mockData);
-      expect(jsPDFMockedAddPage).not.toHaveBeenCalled();
-    });
-
-    it('should add a resale appendix page when completed resales exist', async () => {
-      const mockData: SettlementExportInput = {
-        ...createMockData(false),
-        resaleMetrics: resaleMetricsWithCompleted,
-        resaleListings: [completedResaleListing],
-      };
-      jsPDFMockedAddPage.mockClear();
-      jsPDFMockedGetNumberOfPages.mockReturnValue(2);
-      await service.export(mockData);
-      expect(jsPDFMockedAddPage).toHaveBeenCalledTimes(1);
-    });
-
-    it('should add both refund and resale appendix pages', async () => {
-      const mockData: SettlementExportInput = {
-        ...createMockData(true),
-        resaleMetrics: resaleMetricsWithCompleted,
-        resaleListings: [completedResaleListing],
-      };
-      jsPDFMockedAddPage.mockClear();
-      jsPDFMockedGetNumberOfPages.mockReturnValue(3);
-      await service.export(mockData);
-      // Page 2 = refund appendix, Page 3 = resale appendix
-      expect(jsPDFMockedAddPage).toHaveBeenCalledTimes(2);
-    });
-
-    it('should generate without throwing when resale data is present', async () => {
-      const mockData: SettlementExportInput = {
-        ...createMockData(false),
-        resaleMetrics: resaleMetricsWithCompleted,
-        resaleListings: [completedResaleListing],
-      };
-      await expect(service.export(mockData)).resolves.not.toThrow();
-      expect(jsPDFMockedSave).toHaveBeenCalled();
     });
   });
 });

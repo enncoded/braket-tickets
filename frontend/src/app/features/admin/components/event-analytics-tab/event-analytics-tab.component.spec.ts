@@ -40,8 +40,6 @@ describe('EventAnalyticsTabComponent', () => {
         status: 'published',
         ticketSalesStatus: 'active',
         visibility: 'public',
-        resaleEnabled: false,
-        resaleFeePct: 4.2,
         ...eventOverrides,
       },
       soldCount: 0,

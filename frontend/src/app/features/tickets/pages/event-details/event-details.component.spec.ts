@@ -1,5 +1,4 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {toast} from 'ngx-sonner';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {signal} from '@angular/core';
 import {EventDetailsComponent} from './event-details.component';
@@ -21,7 +20,6 @@ import {AuthService} from '@/core/services/auth.service';
 import {CONVEX} from 'convex-angular';
 import {PaymentService} from '@/features/tickets/services/payment.service';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
-import {ResaleService} from '@/features/tickets/services/resale.service';
 import {type Community} from '@/core/services/communities.service';
 import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
 import {vi, type Mock} from 'vitest';
@@ -62,9 +60,6 @@ interface AvailabilityForEventDetails {
   ticketSalesStatus: 'active' | 'scheduled' | 'paused' | 'ended' | null;
   isSoldOut: boolean;
   userTicketCount: number;
-  resaleAvailable?: number;
-  resaleEnabled?: boolean;
-  isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: {
     allowed: boolean;
     source?: 'open_access' | 'direct' | 'shared';
@@ -102,19 +97,6 @@ interface MockPaymentServiceForEventDetails {
       connectedAccountId: string | null;
     }>
   >;
-  startResaleCheckoutSession: Mock<
-    (
-      eventId: string,
-      tier: string,
-      totalAmount: number,
-      checkoutTheme: 'light' | 'dark',
-    ) => Promise<{
-      orderId: string;
-      stripeCheckoutSessionId: string;
-      clientSecret: string;
-      connectedAccountId: string | null;
-    }>
-  >;
   syncCheckoutSession: Mock<
     () => Promise<{state: 'completed' | 'released' | 'open'}>
   >;
@@ -124,15 +106,6 @@ interface MockPaymentServiceForEventDetails {
   initiateGuestSession: Mock<() => Promise<{sessionToken: string}>>;
   rememberGuestSessionToken: Mock;
   triggerRefresh: Mock;
-}
-
-interface MockResaleServiceForEventDetails {
-  subscribeToResaleNotifications: Mock<() => Promise<string>>;
-  listTicketForResale: Mock<() => Promise<string>>;
-  cancelResaleListing: Mock<() => Promise<void>>;
-  getMyResaleListings: Mock<
-    () => Promise<{_id: string; ticketId: string; status: string}[]>
-  >;
 }
 
 interface MockApplicationsServiceForEventDetails {
@@ -190,7 +163,6 @@ describe('EventDetailsComponent', () => {
   let mockActivatedRoute: MockActivatedRouteForEventDetails;
   let mockDialogService: MockDialogServiceForEventDetails;
   let mockCommunitiesService: MockCommunitiesServiceForEventDetails;
-  let mockResaleService: MockResaleServiceForEventDetails;
   let mockDarkMode: Pick<BraDarkMode, 'themeMode'>;
   let queryParamMapSubject: BehaviorSubject<ParamMap>;
   let eventDocsById: Map<string, EventDetail>;
@@ -228,8 +200,6 @@ describe('EventDetailsComponent', () => {
     ticketSalesStatus: 'active',
     isSoldOut: false,
     userTicketCount: 0,
-    resaleAvailable: 0,
-    resaleEnabled: false,
     purchaseAccess: {allowed: true, source: 'direct'},
   };
 
@@ -303,12 +273,6 @@ describe('EventDetailsComponent', () => {
         clientSecret: 'secret_guest_123',
         connectedAccountId: null,
       }),
-      startResaleCheckoutSession: vi.fn().mockResolvedValue({
-        orderId: 'order_resale_123',
-        stripeCheckoutSessionId: 'cs_resale_123',
-        clientSecret: 'secret_resale_123',
-        connectedAccountId: null,
-      }),
       syncCheckoutSession: vi.fn().mockResolvedValue({state: 'completed'}),
       getCheckoutStatus: vi.fn().mockResolvedValue({state: 'completed'}),
       initiateGuestSession: vi
@@ -344,13 +308,6 @@ describe('EventDetailsComponent', () => {
       queryParamMap: queryParamMapSubject.asObservable(),
       queryParams: of({}),
     };
-    mockResaleService = {
-      subscribeToResaleNotifications: vi.fn().mockResolvedValue('sub_123'),
-      listTicketForResale: vi.fn().mockResolvedValue('listing_123'),
-      cancelResaleListing: vi.fn().mockResolvedValue(undefined),
-      getMyResaleListings: vi.fn().mockResolvedValue([]),
-    };
-
     mockDialogService = {
       create: vi.fn(),
     };
@@ -381,7 +338,6 @@ describe('EventDetailsComponent', () => {
           provide: STRIPE_CONFIG,
           useValue: {publishableKey: 'pk_test_fake', mockPayments: true},
         },
-        {provide: ResaleService, useValue: mockResaleService},
         {provide: BraDialogService, useValue: mockDialogService},
         {provide: BraDarkMode, useValue: mockDarkMode},
         provideHttpClient(),
@@ -760,202 +716,6 @@ describe('EventDetailsComponent', () => {
     });
   });
 
-  describe('resale state', () => {
-    it('should derive resaleAvailable and resaleEnabled from availability', async () => {
-      // Default mock has resaleAvailable: 0, resaleEnabled: false
-      await fixture.whenStable();
-      expect(component.resaleAvailable()).toBe(0);
-      expect(component.resaleEnabled()).toBe(false);
-      expect(component.isResalePurchase()).toBe(false);
-    });
-
-    it('should detect resale purchase when sold out with resale available', async () => {
-      // Reconfigure availability for sold-out + resale scenario
-      availabilityByEventId.set('resale-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 2,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      // Trigger resource reload
-      fixture.componentRef.setInput('id', 'resale-test');
-      await fixture.whenStable();
-
-      expect(component.isSoldOut()).toBe(true);
-      expect(component.resaleEnabled()).toBe(true);
-      expect(component.resaleAvailable()).toBe(2);
-      expect(component.isResalePurchase()).toBe(true);
-    });
-
-    it('should force resale checkout totals to a single ticket even when quantity was higher', async () => {
-      availabilityByEventId.set('resale-single-quantity-total-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 2,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'resale-single-quantity-total-test');
-      await fixture.whenStable();
-
-      component.ticketQuantity.set(3);
-
-      expect(component.isResalePurchase()).toBe(true);
-      expect(component.checkoutQuantity()).toBe(1);
-      expect(component.totalAmount()).toBe(1000);
-    });
-
-    it('should allow buying when sold out but resale is available', async () => {
-      availabilityByEventId.set('resale-buy-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 1,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'resale-buy-test');
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(true);
-    });
-
-    it('should not allow buying when sold out and resale is not enabled', async () => {
-      availabilityByEventId.set('no-resale-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 0,
-        resaleEnabled: false,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'no-resale-test');
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(false);
-    });
-
-    it('should not allow buying when sold out and resale enabled but none available', async () => {
-      availabilityByEventId.set('empty-resale-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 0,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'empty-resale-test');
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(false);
-    });
-
-    it('spaces the sold-out status from the resale notification action', async () => {
-      availabilityByEventId.set('sold-out-notify-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 0,
-        resaleEnabled: true,
-        isSubscribedToResaleNotifications: false,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'sold-out-notify-test');
-      await fixture.whenStable();
-
-      const harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        EventDetailsHarness,
-      );
-
-      expect(await harness.isSoldOutBannerVisible()).toBe(true);
-      expect(await harness.isResaleNotifyButtonVisible()).toBe(true);
-      expect(
-        await harness.getSoldOutStatusActionGapPx(),
-      ).toBeGreaterThanOrEqual(12);
-    });
-
-    it('should hide resale available banner when sales are paused even if resale tickets exist', async () => {
-      availabilityByEventId.set('paused-resale-banner-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'paused',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 2,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'paused-resale-banner-test');
-      await fixture.whenStable();
-
-      const harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        EventDetailsHarness,
-      );
-
-      // Purchases are blocked when sales are paused — banner must not mislead
-      expect(component.canBuyTickets()).toBe(false);
-      expect(await harness.isResaleAvailableBannerVisible()).toBe(false);
-      expect(await harness.isSoldOutBannerVisible()).toBe(true);
-    });
-
-    it('should hide resale available banner when sales are ended even if resale tickets exist', async () => {
-      availabilityByEventId.set('ended-resale-banner-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'ended',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 1,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'ended-resale-banner-test');
-      await fixture.whenStable();
-
-      const harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        EventDetailsHarness,
-      );
-
-      expect(component.canBuyTickets()).toBe(false);
-      expect(await harness.isResaleAvailableBannerVisible()).toBe(false);
-      expect(await harness.isSoldOutBannerVisible()).toBe(true);
-    });
-  });
-
   describe('role-based purchase eligibility on private events', () => {
     // Private event (no visibility field defaults to private)
     const privateEventId = 'private-role-test';
@@ -1121,180 +881,7 @@ describe('EventDetailsComponent', () => {
     });
   });
 
-  describe('resale notifications', () => {
-    it('should reflect subscription state from availability on load', async () => {
-      availabilityByEventId.set('subscribed-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 0,
-        resaleEnabled: true,
-        isSubscribedToResaleNotifications: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'subscribed-test');
-      await fixture.whenStable();
-
-      expect(component.isSubscribedToResale()).toBe(true);
-    });
-
-    it('should subscribe to resale notifications', async () => {
-      await fixture.whenStable();
-
-      await component.subscribeToResaleNotifications();
-
-      expect(
-        mockResaleService.subscribeToResaleNotifications,
-      ).toHaveBeenCalledWith('1');
-      expect(component.isSubscribedToResale()).toBe(true);
-    });
-
-    it('should handle subscription errors gracefully', async () => {
-      const toastErrorSpy = vi.spyOn(toast, 'error');
-      mockResaleService.subscribeToResaleNotifications.mockRejectedValue(
-        new Error('Already subscribed'),
-      );
-      await fixture.whenStable();
-
-      await component.subscribeToResaleNotifications();
-
-      expect(component.isSubscribedToResale()).toBe(false);
-      expect(component.isSubscribing()).toBe(false);
-      expect(toastErrorSpy).toHaveBeenCalledWith('Already subscribed');
-    });
-
-    it('should set isSubscribing during subscription', async () => {
-      // Make subscription hang to observe intermediate state
-      let resolve: (value: string) => void;
-      mockResaleService.subscribeToResaleNotifications.mockReturnValue(
-        new Promise<string>((r) => {
-          resolve = r;
-        }),
-      );
-      await fixture.whenStable();
-
-      const promise = component.subscribeToResaleNotifications();
-      expect(component.isSubscribing()).toBe(true);
-
-      resolve!('sub_456');
-      await promise;
-
-      expect(component.isSubscribing()).toBe(false);
-      expect(component.isSubscribedToResale()).toBe(true);
-    });
-
-    it('should ignore duplicate subscribe clicks while request is in flight', async () => {
-      let resolve: (value: string) => void;
-      mockResaleService.subscribeToResaleNotifications.mockReturnValue(
-        new Promise<string>((r) => {
-          resolve = r;
-        }),
-      );
-      await fixture.whenStable();
-
-      const first = component.subscribeToResaleNotifications();
-      const second = component.subscribeToResaleNotifications();
-
-      expect(
-        mockResaleService.subscribeToResaleNotifications,
-      ).toHaveBeenCalledTimes(1);
-      expect(component.isSubscribing()).toBe(true);
-
-      resolve!('sub_789');
-      await first;
-      await second;
-
-      expect(component.isSubscribing()).toBe(false);
-      expect(component.isSubscribedToResale()).toBe(true);
-    });
-  });
-
-  describe('resale sidebar behavior', () => {
-    it('should allow opening sidebar when sold out with resale available', async () => {
-      availabilityByEventId.set('sidebar-resale-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 3,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'sidebar-resale-test');
-      await fixture.whenStable();
-      component.ticketQuantity.set(3);
-
-      component.openPaymentSidebar(false);
-      expect(component.isPaymentSidebarOpen()).toBe(true);
-      expect(component.ticketQuantity()).toBe(1);
-    });
-
-    it('should block opening sidebar when sold out without resale', async () => {
-      availabilityByEventId.set('sidebar-no-resale-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 0,
-        resaleEnabled: false,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'sidebar-no-resale-test');
-      await fixture.whenStable();
-
-      component.openPaymentSidebar(false);
-      expect(component.isPaymentSidebarOpen()).toBe(false);
-    });
-
-    it('routes embedded checkout through startResaleCheckoutSession for resale purchases', async () => {
-      availabilityByEventId.set('resale-stripe-checkout-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 1,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-      eventDocsById.set('resale-stripe-checkout-test', {
-        ...mockEvent,
-        _id: 'resale-stripe-checkout-test',
-      } as unknown as EventDetail);
-
-      fixture.componentRef.setInput('id', 'resale-stripe-checkout-test');
-      await fixture.whenStable();
-
-      mockPaymentService.startResaleCheckoutSession.mockClear();
-      mockPaymentService.startPrimaryCheckoutSession.mockClear();
-
-      await component.createCheckoutSession();
-      await fixture.whenStable();
-
-      expect(
-        mockPaymentService.startResaleCheckoutSession,
-      ).toHaveBeenCalledWith(
-        'resale-stripe-checkout-test',
-        'regular',
-        1000,
-        'light',
-      );
-      expect(
-        mockPaymentService.startPrimaryCheckoutSession,
-      ).not.toHaveBeenCalled();
-    });
-
+  describe('sidebar checkout routing', () => {
     it('passes the displayed NOTAFLOF total into primary checkout for multiple tickets', async () => {
       eventDocsById.set('notaflof-total-checkout-test', {
         ...mockEvent,

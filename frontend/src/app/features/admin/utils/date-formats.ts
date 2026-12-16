@@ -11,8 +11,8 @@
  *   (e.g. member joined, magic-link created/used/expires/deleted, purchase date
  *   in the attendee roster).
  * - {@link ADMIN_DATETIME} — timestamps where the time matters
- *   (e.g. application submitted, purchase created, resale listing created,
- *   audit log entry, marketing announcement scheduled/sent).
+ *   (e.g. application submitted, purchase created, audit log entry,
+ *   marketing announcement scheduled/sent).
  *
  * Sites routing through these constants:
  * - `applications-table` (ADMIN_DATETIME)
@@ -22,7 +22,6 @@
  * - `marketing-announcement-card` (ADMIN_DATETIME)
  * - `community-admin` magic-link tables, desktop + mobile (ADMIN_DATE)
  * - `event-management-purchases-panel` (ADMIN_DATETIME)
- * - `event-management-resale-tab` (ADMIN_DATETIME)
  *
  * Deliberate exclusions (do NOT migrate these to the constants):
  * - `broadcast-email-tab` (`| date: 'short'`) — owned by a separate in-flight

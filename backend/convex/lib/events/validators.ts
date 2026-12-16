@@ -6,8 +6,6 @@ import {
   ticketSalesStatusValidator,
 } from '../../lib/validators/events';
 import {
-  resaleListingStatusValidator,
-  sellerRefundStateValidator,
   ticketStatusValidator,
   tierValidator,
 } from '../../lib/validators/ticketing';
@@ -214,56 +212,6 @@ export const managementSummaryValidator = v.object({
 export const managementPurchasesValidator = v.object({
   event: canonicalEventDocValidator,
   purchases: v.array(purchaseObject),
-});
-
-/**
- * Historical `resale_listings` row shape. The resale subsystem is deleted, so
- * this exists only to keep the admin API's old return shape type-stable until
- * the frontend drops its resale surface.
- */
-export const resaleListingFields = {
-  _id: v.id('resale_listings'),
-  _creationTime: v.number(),
-  ticketId: v.id('tickets'),
-  eventId: v.id('events'),
-  sellerId: v.id('users'),
-  status: resaleListingStatusValidator,
-  buyerId: v.optional(v.id('users')),
-  pendingOrderId: v.optional(v.id('ticket_orders')),
-  sellerRefundAmountCents: v.optional(v.number()),
-  lostProcessingFeeCents: v.optional(v.number()),
-  resaleFeeCents: v.optional(v.number()),
-  sellerRefundState: v.optional(sellerRefundStateValidator),
-  sellerRefundAttempts: v.optional(v.number()),
-  sellerRefundCompletedAt: v.optional(v.number()),
-  sellerRefundFailedAt: v.optional(v.union(v.number(), v.null())),
-  sellerRefundNextRetryAt: v.optional(v.union(v.number(), v.null())),
-  sellerRefundLastError: v.optional(v.union(v.string(), v.null())),
-  completedAt: v.optional(v.number()),
-  cancelledAt: v.optional(v.number()),
-};
-
-export const managementResaleValidator = v.object({
-  event: canonicalEventDocValidator,
-  resaleMetrics: v.object({
-    totalListings: v.number(),
-    activeListings: v.number(),
-    pendingListings: v.number(),
-    completedResales: v.number(),
-    cancelledListings: v.number(),
-    totalRefundedToSellersCents: v.number(),
-    totalResaleFeesCents: v.number(),
-    totalLostProcessingFeesCents: v.number(),
-    notificationSubscribers: v.number(),
-  }),
-  resaleListings: v.array(
-    v.object({
-      ...resaleListingFields,
-      sellerName: v.string(),
-      sellerEmail: v.optional(v.string()),
-      buyerName: v.optional(v.string()),
-    }),
-  ),
 });
 
 export const TICKET_REMINDER_SEGMENT = 'approved_no_ticket' as const;

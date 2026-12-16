@@ -372,31 +372,6 @@
       <button
         type="button"
         role="tab"
-        id="tab-resale"
-        aria-controls="panel-resale"
-        [attr.aria-selected]="activeTab() === 'resale'"
-        [attr.tabindex]="activeTab() === 'resale' ? 0 : -1"
-        [class.border-primary]="activeTab() === 'resale'"
-        [class.text-foreground]="activeTab() === 'resale'"
-        [class.border-transparent]="activeTab() !== 'resale'"
-        [class.text-muted-foreground]="activeTab() !== 'resale'"
-        class="-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 font-mono text-sm tracking-widest uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        (click)="activeTab.set('resale')"
-        data-testid="tab-resale"
-      >
-        Resale
-        @if (0 < resaleListingCount()) {
-          <span
-            class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
-            data-testid="tab-resale-count"
-          >
-            {{ resaleListingCount() }}
-          </span>
-        }
-      </button>
-      <button
-        type="button"
-        role="tab"
         id="tab-email"
         aria-controls="panel-email"
         [attr.aria-selected]="activeTab() === 'email'"
@@ -478,24 +453,6 @@
           [eventId]="data.event._id"
           [guests]="guests()"
           [isLoading]="isLoadingGuests()"
-          (dataChanged)="reloadData()"
-        />
-      </div>
-    }
-
-    @if (activeTab() === 'resale') {
-      <div
-        role="tabpanel"
-        id="panel-resale"
-        aria-labelledby="tab-resale"
-        tabindex="0"
-      >
-        <app-event-management-resale-tab
-          [eventId]="data.event._id"
-          [resaleListings]="resaleListings()"
-          [resaleMetrics]="resaleMetrics()"
-          [resaleEnabled]="resaleEnabled()"
-          [resaleFeePct]="resaleFeePct()"
           (dataChanged)="reloadData()"
         />
       </div>

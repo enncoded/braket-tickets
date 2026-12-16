@@ -45,13 +45,6 @@ const ticketFields = {
   guestEmail: v.optional(v.string()),
 };
 
-const resaleSellerSettlementValidator = v.object({
-  sellerPaidAmount: v.number(),
-  resaleFeeCents: v.number(),
-  sellerRefundAmount: v.number(),
-  lostProcessingFeeCents: v.number(),
-});
-
 function toTicketUserShape(user: Doc<'users'>) {
   return {
     _id: user._id,
@@ -73,7 +66,6 @@ export const getMyTickets = query({
     v.object({
       ...ticketFields,
       event: v.union(canonicalEventDocValidator, v.null()),
-      resaleSellerSettlement: v.optional(resaleSellerSettlementValidator),
     }),
   ),
   handler: async (ctx) => {

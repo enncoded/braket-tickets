@@ -7,8 +7,6 @@ interface CheckoutSources {
   event: Signal<EventDetail | null>;
   remainingTickets: Signal<number | null>;
   userTicketCount: Signal<number>;
-  resaleEnabled: Signal<boolean>;
-  resaleAvailable: Signal<number>;
   isSoldOut: Signal<boolean>;
 }
 
@@ -51,15 +49,7 @@ export class CheckoutStore {
   readonly guestTermsAccepted = signal<boolean>(false);
 
   readonly event = computed(() => this.sources()?.event() ?? null);
-  readonly isResalePurchase = computed(
-    () =>
-      (this.sources()?.isSoldOut() ?? false) &&
-      (this.sources()?.resaleEnabled() ?? false) &&
-      (this.sources()?.resaleAvailable() ?? 0) > 0,
-  );
-  readonly checkoutQuantity = computed(() =>
-    this.isResalePurchase() ? 1 : this.ticketQuantity(),
-  );
+  readonly checkoutQuantity = computed(() => this.ticketQuantity());
   readonly totalAmount = computed(() => {
     const evt = this.event();
     if (!evt) return 0;
@@ -71,8 +61,7 @@ export class CheckoutStore {
   });
   readonly checkoutLocked = computed(
     () =>
-      this.activeCheckoutSessionId() !== null ||
-      this.sessionCreationInFlight(),
+      this.activeCheckoutSessionId() !== null || this.sessionCreationInFlight(),
   );
   readonly buyerEmail = computed(() => this.auth.email() ?? this.guestEmail());
   readonly maxTickets = computed(() => {
@@ -211,11 +200,6 @@ export class CheckoutStore {
     // never drift from the displayed total.
     if (this.checkoutLocked()) return;
 
-    if (this.isResalePurchase()) {
-      this.ticketQuantity.set(1);
-      return;
-    }
-
     const max = this.maxTickets();
     this.ticketQuantity.update((q) => Math.max(1, Math.min(max, q + delta)));
   }
@@ -307,7 +291,9 @@ export class CheckoutStore {
     }
 
     if (amountCents < min) {
-      this.slidingScaleError.set(`Minimum amount is $${(min / 100).toFixed(2)}`);
+      this.slidingScaleError.set(
+        `Minimum amount is $${(min / 100).toFixed(2)}`,
+      );
       this.customAmount.set(amountCents);
       return;
     }

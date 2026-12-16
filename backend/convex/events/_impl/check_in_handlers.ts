@@ -433,6 +433,13 @@ export async function checkIn(
     // A refund has been committed to Stripe for this ticket and is about to
     // invalidate it. Checking it in first would refund a seat the door already
     // marked as attended.
+    if (ticket.refundInProgressAt !== undefined) {
+      return failCheckIn({
+        message:
+          'This ticket is being refunded. It can no longer be checked in.',
+      });
+    }
+
     const checkedInAt = Date.now();
     const [freshTicket, freshEvent] = await Promise.all([
       ctx.db.get('tickets', ticketId),

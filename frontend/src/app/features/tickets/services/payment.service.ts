@@ -107,7 +107,7 @@ export class PaymentService {
 
   /**
    * Transfer a ticket immediately. Backend validation (ownership, ticket state,
-   * recipient eligibility) happens inside this one mutation.
+   * recipient eligibility, refund claim) happens inside this one mutation.
    */
   async confirmTransfer(
     ticketId: Id<'tickets'>,
@@ -122,6 +122,13 @@ export class PaymentService {
       logger.error('[confirmTransfer] Failed', {ticketId}, error);
       throw error;
     }
+  }
+
+  async refundTicket(ticketId: string): Promise<boolean> {
+    const result = await this.convex.action(api.payments.refunds.refundTicket, {
+      ticketId: ticketId as Id<'tickets'>,
+    });
+    return result.success;
   }
 
   async claimFreeTicket(
@@ -252,32 +259,6 @@ export class PaymentService {
         }),
       checkoutTheme,
       sessionToken,
-    );
-  }
-
-  async startResaleCheckoutSession(
-    eventId: string,
-    tier: TicketTier,
-    totalAmount: number,
-    checkoutTheme: CheckoutTheme,
-  ): Promise<CheckoutSessionResponse> {
-    const convexEventId = toEventId(eventId);
-    logger.group('Checkout Session (Resale)');
-    logger.info('[startResaleCheckoutSession] Opening resale order', {
-      eventId,
-      tier,
-      totalAmount,
-    });
-
-    return this.startCheckoutForOrder(
-      'startResaleCheckoutSession',
-      () =>
-        this.convex.mutation(api.orders.core.openResale, {
-          eventId: convexEventId,
-          tier,
-          totalAmount,
-        }),
-      checkoutTheme,
     );
   }
 

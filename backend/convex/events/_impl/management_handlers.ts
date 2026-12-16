@@ -5,7 +5,6 @@ import type {
   AdminEventListItem,
   EventEditDetail,
   ManagementPurchases,
-  ManagementResaleData,
   ManagementSummary,
 } from './types';
 import {requireUser} from '../../lib/auth_identity';
@@ -45,11 +44,7 @@ import {asStorageId, cleanupReplacedUpload} from '../../lib/upload_validation';
 import {assertCommunityNotDraft} from '../../lib/events/community_guards';
 import {assertEventTotalTicketsUpdateAllowed} from '../../lib/orders/inventory';
 import {releaseOrderState} from '../../lib/orders/release';
-import {
-  buildManagementPurchases,
-  buildManagementResale,
-  buildManagementSummary,
-} from './management';
+import {buildManagementPurchases, buildManagementSummary} from './management';
 
 type EventCleanupDb = MutationCtx['db'];
 const EVENT_CLEANUP_BATCH_SIZE = 200;
@@ -319,25 +314,6 @@ export async function getManagementPurchases(
 ): Promise<ManagementPurchases> {
   return await runGatedManagementAction(ctx, args.eventId, (userId) =>
     ctx.runQuery(internal.events.management.getManagementPurchasesInternal, {
-      eventId: args.eventId,
-      requestUserId: userId,
-    }),
-  );
-}
-
-export async function getManagementResaleInternal(
-  ctx: QueryCtx,
-  args: {eventId: Id<'events'>; requestUserId: Id<'users'>},
-): Promise<ManagementResaleData> {
-  return await buildManagementResale(ctx, args);
-}
-
-export async function getManagementResale(
-  ctx: ActionCtx,
-  args: {eventId: Id<'events'>},
-): Promise<ManagementResaleData> {
-  return await runGatedManagementAction(ctx, args.eventId, (userId) =>
-    ctx.runQuery(internal.events.management.getManagementResaleInternal, {
       eventId: args.eventId,
       requestUserId: userId,
     }),

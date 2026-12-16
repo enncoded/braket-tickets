@@ -1,5 +1,4 @@
 import {ComponentHarness, TestKey} from '@angular/cdk/testing';
-import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {TicketTransferControlsHarness} from './ticket-transfer-controls.component.harness';
 
 /** Sub-harness for individual ticket cards */
@@ -20,120 +19,6 @@ class TicketCardHarness extends ComponentHarness {
     )();
     if (!tierEl) return null;
     return (await tierEl.text()).trim();
-  }
-
-  async hasListForResaleButton(): Promise<boolean> {
-    const button = await this.locatorForOptional(
-      'button[aria-label="List this ticket for resale"]',
-    )();
-    return button !== null;
-  }
-
-  async clickListForResale(): Promise<void> {
-    const button = await this.locatorFor(
-      'button[aria-label="List this ticket for resale"]',
-    )();
-    await button.click();
-  }
-
-  async isListForResaleDisabled(): Promise<boolean> {
-    const button = await this.locatorFor(
-      'button[aria-label="List this ticket for resale"]',
-    )();
-    return (await button.getAttribute('disabled')) !== null;
-  }
-
-  async hasResaleConfirmationPanel(): Promise<boolean> {
-    const panel = await this.locatorForOptional(
-      '[data-testid="resale-confirmation-panel"]',
-    )();
-    return panel !== null;
-  }
-
-  async getResaleSellerDisclosureText(): Promise<string | null> {
-    const panel = await this.locatorForOptional(
-      '[data-testid="resale-seller-disclosure"]',
-    )();
-    return panel ? (await panel.text()).trim() : null;
-  }
-
-  async getResaleSellerDisclosureUnavailableText(): Promise<string | null> {
-    const panel = await this.locatorForOptional(
-      '[data-testid="resale-seller-disclosure-unavailable"]',
-    )();
-    return panel ? (await panel.text()).trim() : null;
-  }
-
-  async getResaleSellerDisclosureNoteText(): Promise<string | null> {
-    const note = await this.locatorForOptional(
-      '[data-testid="resale-seller-disclosure-note"]',
-    )();
-    return note ? (await note.text()).trim() : null;
-  }
-
-  async isConfirmResaleListingDisabled(): Promise<boolean> {
-    const button = await this.locatorFor(
-      '[data-testid="ticket-confirm-resale"]',
-    )();
-    return (await button.getAttribute('disabled')) !== null;
-  }
-
-  async isConfirmResaleListingFocused(): Promise<boolean> {
-    const button = await this.locatorFor(
-      '[data-testid="ticket-confirm-resale"]',
-    )();
-    return button.isFocused();
-  }
-
-  async waitForConfirmResaleListingFocus(): Promise<void> {
-    await waitForHarnessCondition(
-      async () => this.isConfirmResaleListingFocused(),
-      {
-        description: 'confirm resale listing focus',
-      },
-    );
-  }
-
-  async clickConfirmResaleListing(): Promise<void> {
-    const button = await this.locatorFor(
-      '[data-testid="ticket-confirm-resale"]',
-    )();
-    await button.click();
-  }
-
-  async clickCancelResaleFlow(): Promise<void> {
-    const button = await this.locatorFor(
-      '[data-testid="ticket-cancel-resale-flow"]',
-    )();
-    await button.click();
-  }
-
-  async hasCancelListingButton(): Promise<boolean> {
-    const button = await this.locatorForOptional(
-      'button[aria-label="Cancel resale listing"]',
-    )();
-    return button !== null;
-  }
-
-  async clickCancelListing(): Promise<void> {
-    const button = await this.locatorFor(
-      'button[aria-label="Cancel resale listing"]',
-    )();
-    await button.click();
-  }
-
-  async hasQueuedBanner(): Promise<boolean> {
-    const banner = await this.locatorForOptional(
-      '[data-testid="queued-banner"]',
-    )();
-    return banner !== null;
-  }
-
-  async hasAvailableBanner(): Promise<boolean> {
-    const banner = await this.locatorForOptional(
-      '[data-testid="available-banner"]',
-    )();
-    return banner !== null;
   }
 
   async hasPendingBanner(): Promise<boolean> {
@@ -344,14 +229,15 @@ export class ZardTicketsHarness extends ComponentHarness {
 
   async isTransferDialogModal(): Promise<boolean> {
     const dialog = await this._transferDialog();
-    return dialog ? (await dialog.getAttribute('aria-modal')) === 'true' : false;
+    return dialog
+      ? (await dialog.getAttribute('aria-modal')) === 'true'
+      : false;
   }
 
   async hasTransferDialogFocusTrap(): Promise<boolean> {
     const dialog = await this._transferDialog();
     return (
-      dialog !== null &&
-      (await dialog.getAttribute('cdktrapfocus')) !== null
+      dialog !== null && (await dialog.getAttribute('cdktrapfocus')) !== null
     );
   }
 

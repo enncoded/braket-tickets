@@ -75,8 +75,8 @@ export const send = mutation({
 });
 
 /**
- * Scheduled by ticket-acquisition mutations (primary completion, resale
- * settlement, guest add) to deliver broadcasts the recipient missed.
+ * Scheduled by ticket-acquisition mutations (primary completion, guest add)
+ * to deliver broadcasts the recipient missed.
  */
 export const deliverMissed = internalMutation({
   args: {

@@ -39,9 +39,6 @@ export const eventAvailabilityAdminValidator = v.object({
   isSoldOut: v.boolean(),
   userTicketCount: v.optional(v.number()),
   ticketSalesStatus: ticketSalesStatusValidator,
-  resaleAvailable: v.optional(v.number()),
-  resaleEnabled: v.optional(v.boolean()),
-  isSubscribedToResaleNotifications: v.optional(v.boolean()),
   purchaseAccess: purchaseAccessValidator,
 });
 
@@ -52,9 +49,6 @@ export const eventAvailabilityUserValidator = v.object({
   isSoldOut: v.boolean(),
   userTicketCount: v.optional(v.number()),
   ticketSalesStatus: ticketSalesStatusValidator,
-  resaleAvailable: v.optional(v.number()),
-  resaleEnabled: v.optional(v.boolean()),
-  isSubscribedToResaleNotifications: v.optional(v.boolean()),
   purchaseAccess: purchaseAccessValidator,
 });
 
@@ -77,9 +71,6 @@ export interface AvailabilityShape {
   isSoldOut: boolean;
   userTicketCount: number;
   ticketSalesStatus: 'active' | 'paused' | 'ended';
-  resaleAvailable: number;
-  resaleEnabled: boolean;
-  isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
 }
 
@@ -90,9 +81,6 @@ export interface EventAvailabilityUser {
   isSoldOut: boolean;
   userTicketCount: number;
   ticketSalesStatus: 'active' | 'paused' | 'ended';
-  resaleAvailable: number;
-  resaleEnabled: boolean;
-  isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
 }
 
@@ -126,10 +114,6 @@ export function buildUserAvailability(
     isSoldOut: base.isSoldOut,
     userTicketCount: base.userTicketCount,
     ticketSalesStatus: base.ticketSalesStatus,
-    // Historical shape: resale is deleted, so these stay false/absent until
-    // the generated API and frontend drop them.
-    resaleAvailable: 0,
-    resaleEnabled: false,
     purchaseAccess: base.purchaseAccess,
   };
 }
@@ -204,8 +188,6 @@ function buildAvailabilityBase(args: {
     isSoldOut: args.inventory.isSoldOut,
     userTicketCount: args.userTicketCount,
     ticketSalesStatus: args.ticketSalesStatus,
-    resaleAvailable: 0,
-    resaleEnabled: false,
     purchaseAccess: args.purchaseAccess,
   };
 }
@@ -294,8 +276,6 @@ export async function loadEventAvailability(
       isSoldOut: inventory.isSoldOut,
       userTicketCount: 0,
       ticketSalesStatus,
-      resaleAvailable: 0,
-      resaleEnabled: false,
       purchaseAccess,
     });
   }

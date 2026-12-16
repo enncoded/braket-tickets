@@ -1254,7 +1254,7 @@ describe('orders', () => {
     ).rejects.toThrow();
   });
 
-  it('releases late invalid payments with an operator alert and no in-app refund', async () => {
+  it('settles late invalid payments by refunding instead of issuing tickets', async () => {
     const t = convexTest();
     const originalIsTest = process.env['IS_TEST'];
     process.env['IS_TEST'] = 'true';
@@ -1330,11 +1330,11 @@ describe('orders', () => {
       expect(lateOrder?.releaseReason).toBe('late_invalid');
       expect(lateTickets).toHaveLength(0);
       expect(inventory?.soldCount).toBe(1);
-      // No in-app refund: the operator refunds the charge in Stripe, and the
-      // `charge.refunded` webhook later adds the `payment_refunded` ledger row.
       expect(lateEvents.map((event) => event.kind)).toEqual([
         'late_payment_after_release',
+        'payment_refunded',
       ]);
+      expect(lateEvents[1]?.stripeRefundId).toBeDefined();
     } finally {
       if (originalIsTest === undefined) {
         delete process.env['IS_TEST'];
@@ -2214,6 +2214,606 @@ describe('orders', () => {
         .filter((event) => event.kind === 'payment_refunded')
         .reduce((sum, event) => sum + (event.amountCents ?? 0), 0),
     ).toBe(10001);
+  });
+
+  it('admin partial refunds append canonical ledger events without fully refunding the order', async () => {
+    const t = convexTest();
+    const originalIsTest = process.env['IS_TEST'];
+    process.env['IS_TEST'] = 'true';
+    const adminId = await createRootAdmin(
+      t,
+      'Admin',
+      'admin-refund@example.com',
+    );
+    const buyerId = await createUser(
+      t,
+      'Partial Buyer',
+      'partial-buyer@example.com',
+    );
+    const {eventId, inventoryId} = await createEventWithInventory(t, {
+      totalTickets: 5,
+    });
+    const asBuyer = t.withIdentity({subject: buyerId});
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    try {
+      const order = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+      });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: order.orderId,
+        stripePaymentIntentId: 'pi_admin_partial_refund',
+        stripeChargeId: 'ch_admin_partial_refund',
+        note: 'initial_payment',
+      });
+
+      const tickets = await t.run(async (ctx) =>
+        ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+          .collect(),
+      );
+      expect(tickets).toHaveLength(2);
+      await t.run(async (ctx) => {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a checked-in (used) ticket to test partial refund logic; no production path transitions a ticket from 'valid' to 'used' without the check-in scanner flow
+        await ctx.db.patch('tickets', tickets[0]!._id, {status: 'used'});
+      });
+
+      await asAdmin.action(api.payments.refunds.refund, {
+        orderId: order.orderId,
+      });
+
+      const [refreshedTickets, inventory, financialEvents] = await Promise.all([
+        t.run(async (ctx) =>
+          ctx.db
+            .query('tickets')
+            .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+            .collect(),
+        ),
+        t.run(async (ctx) => ctx.db.get('event_inventory', inventoryId)),
+        t.run(async (ctx) =>
+          ctx.db
+            .query('order_financial_events')
+            .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+            .collect(),
+        ),
+      ]);
+
+      expect(
+        refreshedTickets.filter((ticket) => ticket.status === 'refunded'),
+      ).toHaveLength(1);
+      expect(
+        refreshedTickets.filter((ticket) => ticket.status === 'used'),
+      ).toHaveLength(1);
+      expect(inventory?.soldCount).toBe(1);
+      expect(
+        financialEvents.filter((event) => event.kind === 'payment_refunded'),
+      ).toEqual([
+        expect.objectContaining({
+          amountCents: 2500,
+          stripeRefundId: expect.stringMatching(/^re_mock_/),
+        }),
+      ]);
+    } finally {
+      if (originalIsTest === undefined) {
+        delete process.env['IS_TEST'];
+      } else {
+        process.env['IS_TEST'] = originalIsTest;
+      }
+    }
+  });
+
+  it('admin full refunds mark the order refunded and consume the remaining canonical balance', async () => {
+    const t = convexTest();
+    const originalIsTest = process.env['IS_TEST'];
+    process.env['IS_TEST'] = 'true';
+    const adminId = await createRootAdmin(
+      t,
+      'Admin',
+      'admin-force-refund@example.com',
+    );
+    const buyerId = await createUser(
+      t,
+      'Force Buyer',
+      'force-buyer@example.com',
+    );
+    const {eventId, inventoryId} = await createEventWithInventory(t, {
+      totalTickets: 5,
+    });
+    const asBuyer = t.withIdentity({subject: buyerId});
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    try {
+      const order = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+      });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: order.orderId,
+        stripePaymentIntentId: 'pi_admin_force_refund',
+        stripeChargeId: 'ch_admin_force_refund',
+        note: 'initial_payment',
+      });
+
+      const tickets = await t.run(async (ctx) =>
+        ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+          .collect(),
+      );
+      await t.run(async (ctx) => {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a checked-in (used) ticket to test full force-refund path; no production path transitions a ticket from 'valid' to 'used' without the check-in scanner flow
+        await ctx.db.patch('tickets', tickets[0]!._id, {status: 'used'});
+      });
+
+      await asAdmin.action(api.payments.refunds.refund, {
+        orderId: order.orderId,
+      });
+      await asAdmin.action(api.payments.refunds.forceRefundAll, {
+        orderId: order.orderId,
+      });
+
+      const [refreshedTickets, inventory, financialEvents] = await Promise.all([
+        t.run(async (ctx) =>
+          ctx.db
+            .query('tickets')
+            .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+            .collect(),
+        ),
+        t.run(async (ctx) => ctx.db.get('event_inventory', inventoryId)),
+        t.run(async (ctx) =>
+          ctx.db
+            .query('order_financial_events')
+            .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+            .collect(),
+        ),
+      ]);
+
+      expect(
+        refreshedTickets.filter((ticket) => ticket.status === 'refunded'),
+      ).toHaveLength(2);
+      expect(inventory?.soldCount).toBe(0);
+      expect(
+        financialEvents
+          .filter((event) => event.kind === 'payment_refunded')
+          .map((event) => event.amountCents),
+      ).toEqual([2500, 2500]);
+    } finally {
+      if (originalIsTest === undefined) {
+        delete process.env['IS_TEST'];
+      } else {
+        process.env['IS_TEST'] = originalIsTest;
+      }
+    }
+  });
+
+  it('admin single-ticket refunds append canonical refund events for the exact ticket', async () => {
+    const t = convexTest();
+    const originalIsTest = process.env['IS_TEST'];
+    process.env['IS_TEST'] = 'true';
+    const adminId = await createRootAdmin(
+      t,
+      'Admin',
+      'admin-ticket-refund@example.com',
+    );
+    const buyerId = await createUser(
+      t,
+      'Ticket Buyer',
+      'ticket-buyer@example.com',
+    );
+    const {eventId, inventoryId} = await createEventWithInventory(t, {
+      totalTickets: 5,
+    });
+    const asBuyer = t.withIdentity({subject: buyerId});
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    try {
+      const order = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+      });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: order.orderId,
+        stripePaymentIntentId: 'pi_admin_ticket_refund',
+        stripeChargeId: 'ch_admin_ticket_refund',
+        note: 'initial_payment',
+      });
+
+      const tickets = await t.run(async (ctx) =>
+        ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+          .collect(),
+      );
+      expect(tickets).toHaveLength(2);
+
+      await asAdmin.action(api.payments.refunds.refundTicket, {
+        ticketId: tickets[0]!._id,
+      });
+
+      const [refreshedTickets, inventory, financialEvents] = await Promise.all([
+        t.run(async (ctx) =>
+          ctx.db
+            .query('tickets')
+            .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+            .collect(),
+        ),
+        t.run(async (ctx) => ctx.db.get('event_inventory', inventoryId)),
+        t.run(async (ctx) =>
+          ctx.db
+            .query('order_financial_events')
+            .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+            .collect(),
+        ),
+      ]);
+
+      expect(
+        refreshedTickets.find((ticket) => ticket._id === tickets[0]!._id)
+          ?.status,
+      ).toBe('refunded');
+      expect(
+        refreshedTickets.find((ticket) => ticket._id === tickets[1]!._id)
+          ?.status,
+      ).toBe('valid');
+      expect(inventory?.soldCount).toBe(1);
+      expect(
+        financialEvents.filter((event) => event.kind === 'payment_refunded'),
+      ).toEqual([
+        expect.objectContaining({
+          amountCents: 2500,
+          stripeRefundId: expect.stringMatching(/^re_mock_/),
+        }),
+      ]);
+    } finally {
+      if (originalIsTest === undefined) {
+        delete process.env['IS_TEST'];
+      } else {
+        process.env['IS_TEST'] = originalIsTest;
+      }
+    }
+  });
+
+  it('single-ticket refunds use cumulative odd-cent deltas for Stripe and ledger amounts', async () => {
+    const t = convexTest();
+    const originalIsTest = process.env['IS_TEST'];
+    process.env['IS_TEST'] = 'true';
+    const adminId = await createRootAdmin(
+      t,
+      'Admin',
+      'admin-odd-cent-refund@example.com',
+    );
+    const buyerId = await createUser(
+      t,
+      'Odd Cent Buyer',
+      'odd-cent-buyer@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t, {
+      price: 3333,
+      totalTickets: 5,
+    });
+    const asBuyer = t.withIdentity({subject: buyerId});
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    try {
+      const order = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 3,
+        tier: 'regular',
+        totalAmount: 9999,
+      });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: order.orderId,
+        stripePaymentIntentId: 'pi_odd_cent_refund',
+        stripeChargeId: 'ch_odd_cent_refund',
+        note: 'initial_payment',
+      });
+      await t.run(async (ctx) => {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a legacy odd-cent order total that cannot be represented by the current per-tier pricing form
+        await ctx.db.patch('ticket_orders', order.orderId, {
+          amountCents: 10_001,
+        });
+        const capture = await ctx.db
+          .query('order_financial_events')
+          .withIndex('by_order_and_kind', (q) =>
+            q.eq('orderId', order.orderId).eq('kind', 'payment_captured'),
+          )
+          .first();
+        if (!capture) throw new Error('Expected capture event');
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- keeps the synthetic legacy ledger consistent with the patched order total
+        await ctx.db.patch('order_financial_events', capture._id, {
+          amountCents: 10_001,
+        });
+      });
+
+      const tickets = await t.run(async (ctx) =>
+        ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+          .collect(),
+      );
+      tickets.sort((a, b) => a._creationTime - b._creationTime);
+
+      const firstRefund = await asAdmin.action(
+        api.payments.refunds.refundTicket,
+        {ticketId: tickets[0]!._id},
+      );
+      const secondRefund = await asAdmin.action(
+        api.payments.refunds.refundTicket,
+        {ticketId: tickets[1]!._id},
+      );
+      const thirdRefund = await asAdmin.action(
+        api.payments.refunds.refundTicket,
+        {ticketId: tickets[2]!._id},
+      );
+
+      const refundEvents = await t.run(async (ctx) =>
+        ctx.db
+          .query('order_financial_events')
+          .withIndex('by_order_and_kind', (q) =>
+            q.eq('orderId', order.orderId).eq('kind', 'payment_refunded'),
+          )
+          .collect(),
+      );
+      refundEvents.sort((a, b) => a._creationTime - b._creationTime);
+
+      expect([
+        firstRefund.refundedAmount,
+        secondRefund.refundedAmount,
+        thirdRefund.refundedAmount,
+      ]).toEqual([3334, 3333, 3334]);
+      expect(refundEvents.map((event) => event.amountCents)).toEqual([
+        3334, 3333, 3334,
+      ]);
+      expect(
+        refundEvents.reduce((sum, event) => sum + (event.amountCents ?? 0), 0),
+      ).toBe(10_001);
+    } finally {
+      if (originalIsTest === undefined) {
+        delete process.env['IS_TEST'];
+      } else {
+        process.env['IS_TEST'] = originalIsTest;
+      }
+    }
+  });
+
+  it('normal single-ticket refunds reject used tickets without invalidating them', async () => {
+    const t = convexTest();
+    const originalIsTest = process.env['IS_TEST'];
+    process.env['IS_TEST'] = 'true';
+    const adminId = await createRootAdmin(
+      t,
+      'Admin',
+      'admin-used-ticket-refund@example.com',
+    );
+    const buyerId = await createUser(
+      t,
+      'Used Ticket Buyer',
+      'used-ticket-buyer@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t, {
+      totalTickets: 5,
+    });
+    const asBuyer = t.withIdentity({subject: buyerId});
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    try {
+      const order = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: order.orderId,
+        stripePaymentIntentId: 'pi_used_ticket_refund',
+        stripeChargeId: 'ch_used_ticket_refund',
+        note: 'initial_payment',
+      });
+
+      const [ticket] = await t.run(async (ctx) =>
+        ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+          .collect(),
+      );
+      await t.run(async (ctx) => {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates scanner check-in before an admin attempts the normal single-ticket refund path
+        await ctx.db.patch('tickets', ticket!._id, {status: 'used'});
+      });
+
+      await expect(
+        asAdmin.action(api.payments.refunds.refundTicket, {
+          ticketId: ticket!._id,
+        }),
+      ).rejects.toThrow('Used tickets require force refund');
+
+      const [refreshedTicket, refundEvents] = await Promise.all([
+        t.run(async (ctx) => ctx.db.get(ticket!._id)),
+        t.run(async (ctx) =>
+          ctx.db
+            .query('order_financial_events')
+            .withIndex('by_order_and_kind', (q) =>
+              q.eq('orderId', order.orderId).eq('kind', 'payment_refunded'),
+            )
+            .collect(),
+        ),
+      ]);
+      expect(refreshedTicket?.status).toBe('used');
+      expect(refundEvents).toHaveLength(0);
+    } finally {
+      if (originalIsTest === undefined) {
+        delete process.env['IS_TEST'];
+      } else {
+        process.env['IS_TEST'] = originalIsTest;
+      }
+    }
+  });
+
+  it('single-ticket refund query rejects tickets for impossible order quantity', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Invalid Quantity Buyer',
+      'invalid-quantity@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t);
+    const asUser = t.withIdentity({subject: userId});
+
+    const order = await asUser.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 2,
+      tier: 'regular',
+      totalAmount: 5000,
+    });
+    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+      orderId: order.orderId,
+      stripePaymentIntentId: 'pi_invalid_qty',
+      stripeChargeId: 'ch_invalid_qty',
+      note: 'initial_payment',
+    });
+
+    const tickets = await t.run(async (ctx) =>
+      ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+    );
+
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates corrupt legacy order quantity to verify refund code fails closed
+      await ctx.db.patch('ticket_orders', order.orderId, {
+        quantity: 0,
+      });
+    });
+
+    const refundInfo = await t.run(async (ctx) =>
+      ctx.runQuery(internal.payments.refunds.calculateSingleTicketRefund, {
+        ticketId: tickets[0]!._id,
+      }),
+    );
+
+    expect(refundInfo.canRefund).toBe(false);
+    expect(refundInfo.refundAmount).toBe(0);
+    expect(refundInfo.reason).toBe('Order has no refundable tickets');
+  });
+
+  it('admin refunds fail closed when processor identifiers are missing', async () => {
+    const t = convexTest();
+    const originalIsTest = process.env['IS_TEST'];
+    process.env['IS_TEST'] = 'true';
+    const adminId = await createRootAdmin(
+      t,
+      'Admin',
+      'admin-processor-missing@example.com',
+    );
+    const buyerId = await createUser(
+      t,
+      'Processor Missing Buyer',
+      'missing-processor@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t);
+    const asBuyer = t.withIdentity({subject: buyerId});
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    try {
+      const order = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+      });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: order.orderId,
+        stripePaymentIntentId: 'pi_missing_processor',
+        stripeChargeId: 'ch_missing_processor',
+        note: 'initial_payment',
+      });
+
+      await t.run(async (ctx) => {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates corrupt paid order missing processor identifiers
+        await ctx.db.patch('ticket_orders', order.orderId, {
+          stripePaymentIntentId: undefined,
+        });
+      });
+
+      await expect(
+        asAdmin.action(api.payments.refunds.refund, {orderId: order.orderId}),
+      ).rejects.toThrow('order cannot be refunded');
+    } finally {
+      if (originalIsTest === undefined) {
+        delete process.env['IS_TEST'];
+      } else {
+        process.env['IS_TEST'] = originalIsTest;
+      }
+    }
+  });
+
+  it('reuses the original processor fee when refunding multiple tickets over time', async () => {
+    const t = convexTest();
+    const originalIsTest = process.env['IS_TEST'];
+    process.env['IS_TEST'] = 'true';
+    const adminId = await createRootAdmin(
+      t,
+      'Admin',
+      'admin-fee-regression@example.com',
+    );
+    const buyerId = await createUser(t, 'Fee Buyer', 'fee-buyer@example.com');
+    const {eventId} = await createEventWithInventory(t, {
+      totalTickets: 8,
+    });
+    const asBuyer = t.withIdentity({subject: buyerId});
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    try {
+      const order = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 4,
+        tier: 'regular',
+        totalAmount: 10000,
+      });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: order.orderId,
+        stripePaymentIntentId: 'pi_fee_regression',
+        stripeChargeId: 'ch_fee_regression',
+        note: 'initial_payment',
+      });
+
+      const tickets = await t.run(async (ctx) =>
+        ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+          .collect(),
+      );
+
+      const firstRefund = await asAdmin.action(
+        api.payments.refunds.refundTicket,
+        {
+          ticketId: tickets[0]!._id,
+        },
+      );
+      const secondRefund = await asAdmin.action(
+        api.payments.refunds.refundTicket,
+        {
+          ticketId: tickets[1]!._id,
+        },
+      );
+
+      expect(firstRefund.lostProcessingFee).toBe(80);
+      expect(secondRefund.lostProcessingFee).toBe(80);
+    } finally {
+      if (originalIsTest === undefined) {
+        delete process.env['IS_TEST'];
+      } else {
+        process.env['IS_TEST'] = originalIsTest;
+      }
+    }
   });
 
   it('listMyOrders returns the newest 100 orders instead of the first 100 in index order', async () => {

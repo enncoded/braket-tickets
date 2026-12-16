@@ -28,7 +28,6 @@ import {
   skipStoryConvexQueryUpdate,
 } from '../../../../../storybook/mocks/convex';
 import {PaymentService} from '../../services/payment.service';
-import {ResaleService} from '../../services/resale.service';
 import {EventDetailsComponent} from './event-details.component';
 
 type TicketAvailability = NonNullable<
@@ -105,9 +104,6 @@ function buildAvailability(
     ticketSalesStatus: 'active',
     isSoldOut: false,
     userTicketCount: 0,
-    resaleAvailable: 0,
-    resaleEnabled: false,
-    isSubscribedToResaleNotifications: false,
     purchaseAccess: {allowed: true, source: 'direct'},
     ...overrides,
   } as TicketAvailability;
@@ -128,21 +124,6 @@ const VETTED_EVENT = buildEvent({
     contactInfo: 'Apply through the community vetting flow.',
   },
 });
-const RESALE_EVENT = buildEvent({
-  _id: 'evt_story_resale' as never,
-  title: 'Subterranean Archive',
-  visibility: 'public_viewable',
-  organizerId: 'org_archive' as EventDetail['organizerId'],
-  organizer: {
-    _id: 'org_archive' as never,
-    name: 'Archive Hall',
-    slug: 'archive-hall',
-    logoUrl: undefined,
-    email: 'access@archivehall.test',
-    contactInfo: undefined,
-  },
-});
-
 const eventDetailsStoryState: EventDetailsStoryState = {
   queryState: 'resolved',
   event: PUBLIC_EVENT,
@@ -181,20 +162,6 @@ class StoryPaymentService {
       orderId: 'order_story_primary',
       stripeCheckoutSessionId: 'cs_story_primary',
       clientSecret: 'secret_story_primary',
-      connectedAccountId: null,
-    });
-  }
-
-  startResaleCheckoutSession(): Promise<{
-    orderId: string;
-    stripeCheckoutSessionId: string;
-    clientSecret: string;
-    connectedAccountId: null;
-  }> {
-    return Promise.resolve({
-      orderId: 'order_story_resale',
-      stripeCheckoutSessionId: 'cs_story_resale',
-      clientSecret: 'secret_story_resale',
       connectedAccountId: null,
     });
   }
@@ -239,16 +206,6 @@ class StoryApplicationsService {
 class StoryCommunitiesService {
   get(): Promise<Community | null> {
     return Promise.resolve(eventDetailsStoryState.organizer);
-  }
-}
-
-class StoryResaleService {
-  subscribeToResaleNotifications(): Promise<string> {
-    return Promise.resolve('sub_story');
-  }
-
-  unsubscribeFromResaleNotifications(): Promise<void> {
-    return Promise.resolve();
   }
 }
 
@@ -336,7 +293,6 @@ const meta: Meta<EventDetailsComponent> = {
         {provide: PaymentService, useClass: StoryPaymentService},
         {provide: ApplicationsService, useClass: StoryApplicationsService},
         {provide: CommunitiesService, useClass: StoryCommunitiesService},
-        {provide: ResaleService, useClass: StoryResaleService},
         {provide: BraDialogService, useClass: StoryDialogService},
         {
           provide: STRIPE_CONFIG,
@@ -350,7 +306,7 @@ const meta: Meta<EventDetailsComponent> = {
     docs: {
       description: {
         component:
-          'Real event details page imported into Storybook. These stories document stable page states and gating logic around access, resale, and purchase affordances without simulating the full embedded checkout flow.',
+          'Real event details page imported into Storybook. These stories document stable page states and gating logic around access and purchase affordances without simulating the full embedded checkout flow.',
       },
     },
   },
@@ -417,52 +373,20 @@ export const VettingRequired: Story = {
     }),
 };
 
-export const SoldOutWithResale: Story = {
+export const SoldOut: Story = {
   render: () =>
     renderEventDetailsStory({
-      event: RESALE_EVENT,
+      event: PUBLIC_EVENT,
       availability: buildAvailability({
         soldCount: 160,
         remainingTickets: 0,
         isSoldOut: true,
-        resaleEnabled: true,
-        resaleAvailable: 3,
-        isSubscribedToResaleNotifications: true,
       }),
       authenticated: true,
-      user: {_id: 'user_story_resale', name: 'Resale Fan'},
+      user: {_id: 'user_story_sold_out', name: 'Sold Out Fan'},
       userRole: 'user',
-      email: 'resale@braket.test',
-      trustResult: {
-        trusted: true,
-        source: 'shared',
-        via: {_id: 'org_archive_hall' as never, name: 'Archive Hall'},
-      },
-      applicationStatus: 'approved',
-    }),
-};
-
-export const SoldOutGetNotified: Story = {
-  render: () =>
-    renderEventDetailsStory({
-      event: RESALE_EVENT,
-      availability: buildAvailability({
-        soldCount: 160,
-        remainingTickets: 0,
-        isSoldOut: true,
-        resaleEnabled: true,
-        resaleAvailable: 0,
-        isSubscribedToResaleNotifications: false,
-      }),
-      authenticated: true,
-      user: {_id: 'user_story_notify', name: 'Resale Watch'},
-      userRole: 'user',
-      email: 'notify@braket.test',
-      trustResult: {
-        trusted: true,
-        source: 'direct',
-        via: null,
-      },
+      email: 'sold-out@braket.test',
+      trustResult: {trusted: true, source: 'direct', via: null},
       applicationStatus: 'approved',
     }),
 };

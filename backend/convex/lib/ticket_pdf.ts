@@ -14,8 +14,8 @@ export type TicketPdfEvent = Pick<Doc<'events'>, 'date' | 'title' | 'location'>;
 export type TicketPdfTicket = Pick<Doc<'tickets'>, '_id' | 'qrCode'>;
 
 /**
- * Renders the QR image and the PDF data for one ticket. Shared by the purchase,
- * resale and transfer emails so every printable ticket carries the same payload.
+ * Renders the QR image and the PDF data for one ticket. Shared by the purchase
+ * and transfer emails so every printable ticket carries the same payload.
  */
 export async function buildTicketPdfData(args: {
   event: TicketPdfEvent;

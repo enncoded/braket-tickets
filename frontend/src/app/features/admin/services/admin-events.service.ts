@@ -6,7 +6,6 @@ import {api} from '@convex/_generated/api';
 import {type Doc, type Id} from '@convex/_generated/dataModel';
 import {
   type EventManagementPurchases,
-  type EventManagementResale,
   type EventManagementSummary,
   type EventTierPricingStats,
   type GuestType,
@@ -89,7 +88,7 @@ export class AdminEventsService {
   /**
    * Fetches the summary/check-in surface for the admin event management page.
    *
-   * All three management surfaces (summary, purchases, resale) are actions that
+   * Both management surfaces (summary, purchases) are actions that
    * write an `event.management.view` audit log before returning data. Retries
    * transient errors but never `ArgumentValidationError` or
    * `MANAGEMENT_DATA_TOO_LARGE` (non-retryable).
@@ -117,22 +116,6 @@ export class AdminEventsService {
   ): Promise<EventManagementPurchases> {
     return this.readManagementSurface(() =>
       this.convex.action(api.events.management.getManagementPurchases, {
-        eventId: eventId as Id<'events'>,
-      }),
-    );
-  }
-
-  /**
-   * Fetches the resale surface for the admin event management page.
-   *
-   * Action covering resale listings, resale metrics, and the resale
-   * notification subscriber count. Writes an `event.management.view` audit log.
-   * Bounded by the per-surface dataset limit — throws
-   * `MANAGEMENT_DATA_TOO_LARGE` when exceeded.
-   */
-  async getManagementResale(eventId: string): Promise<EventManagementResale> {
-    return this.readManagementSurface(() =>
-      this.convex.action(api.events.management.getManagementResale, {
         eventId: eventId as Id<'events'>,
       }),
     );
@@ -213,21 +196,54 @@ export class AdminEventsService {
   }
 
   /**
-   * Updates resale settings for an event.
+   * Refunds the refundable portion of an order.
    *
-   * Allows admins to enable/disable resale and adjust the resale fee percentage.
+   * Uses the standard refund flow, which refunds only unused tickets when a
+   * paid order contains a mix of valid and used tickets.
    *
-   * @param eventId - The ID of the event to update.
-   * @param settings - Resale settings to apply.
+   * @param orderId - The ID of the order to refund.
+   * @returns Whether the refund succeeded.
    */
-  async updateResaleSettings(
-    eventId: string,
-    settings: {resaleEnabled?: boolean; resaleFeePct?: number},
-  ): Promise<void> {
-    await this.convex.mutation(api.events.management.update, {
-      id: eventId as Id<'events'>,
-      ...settings,
+  async refundPayment(orderId: string): Promise<boolean> {
+    const result = await this.convex.action(api.payments.refunds.refund, {
+      orderId: orderId as Id<'ticket_orders'>,
     });
+    return result.success;
+  }
+
+  /**
+   * Refunds one ticket from a multi-ticket order.
+   *
+   * Uses the admin-only backend action that computes the proportional
+   * per-ticket amount and marks only the selected ticket as refunded.
+   *
+   * @param ticketId - The ID of the ticket to refund.
+   * @returns Whether the single-ticket refund succeeded.
+   */
+  async refundTicket(ticketId: string): Promise<boolean> {
+    const result = await this.convex.action(api.payments.refunds.refundTicket, {
+      ticketId: ticketId as Id<'tickets'>,
+    });
+    return result.success;
+  }
+
+  /**
+   * Force-refunds the full order amount and marks every ticket as refunded.
+   *
+   * This admin-only path is intended for exceptional cases where used tickets
+   * must also be invalidated and refunded.
+   *
+   * @param orderId - The ID of the order to fully refund.
+   * @returns Whether the force refund succeeded.
+   */
+  async forceRefundAll(orderId: string): Promise<boolean> {
+    const result = await this.convex.action(
+      api.payments.refunds.forceRefundAll,
+      {
+        orderId: orderId as Id<'ticket_orders'>,
+      },
+    );
+    return result.success;
   }
 
   /**

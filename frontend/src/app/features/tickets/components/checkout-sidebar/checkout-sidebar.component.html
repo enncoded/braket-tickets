@@ -28,13 +28,6 @@
       <p class="mono-label truncate text-2xs text-muted-foreground">
         {{ event().title }}
       </p>
-      @if (isResalePurchase()) {
-        <span
-          class="font-mono text-[9px] tracking-[0.15em] text-primary/60 uppercase"
-        >
-          Resale Purchase
-        </span>
-      }
     </div>
     <button
       type="button"
@@ -129,65 +122,47 @@
               <span class="mono-label text-2xs text-muted-foreground"
                 >Quantity</span
               >
-              @if (isResalePurchase()) {
+              <div
+                class="flex items-center gap-4 rounded-lg border border-border bg-muted/50 p-1"
+              >
+                <button
+                  type="button"
+                  data-testid="checkout-decrease-qty"
+                  (click)="quantityChanged.emit(-1)"
+                  [disabled]="ticketQuantity() <= 1 || checkoutLocked()"
+                  [attr.aria-label]="
+                    ticketQuantity() <= 1
+                      ? 'Cannot decrease quantity below 1'
+                      : 'Decrease ticket quantity'
+                  "
+                  class="flex h-11 w-11 items-center justify-center rounded bg-background font-mono text-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  -
+                </button>
                 <span
-                  class="rounded-lg border border-border bg-muted/50 px-4 py-2 font-mono text-base text-foreground"
-                  aria-label="1 ticket"
-                  >1</span
+                  data-testid="checkout-quantity"
+                  class="w-8 text-center font-mono text-base text-foreground"
+                  [attr.aria-label]="ticketQuantity() + ' tickets'"
+                  >{{ ticketQuantity() }}</span
                 >
-              } @else {
-                <div
-                  class="flex items-center gap-4 rounded-lg border border-border bg-muted/50 p-1"
+                <button
+                  type="button"
+                  data-testid="checkout-increase-qty"
+                  (click)="quantityChanged.emit(1)"
+                  [disabled]="isAtMaxTickets() || checkoutLocked()"
+                  [attr.aria-label]="
+                    isAtMaxTickets()
+                      ? 'Cannot increase quantity, maximum tickets reached'
+                      : 'Increase ticket quantity'
+                  "
+                  class="flex h-11 w-11 items-center justify-center rounded bg-background font-mono text-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                 >
-                  <button
-                    type="button"
-                    data-testid="checkout-decrease-qty"
-                    (click)="quantityChanged.emit(-1)"
-                    [disabled]="ticketQuantity() <= 1 || checkoutLocked()"
-                    [attr.aria-label]="
-                      ticketQuantity() <= 1
-                        ? 'Cannot decrease quantity below 1'
-                        : 'Decrease ticket quantity'
-                    "
-                    class="flex h-11 w-11 items-center justify-center rounded bg-background font-mono text-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
-                  >
-                    -
-                  </button>
-                  <span
-                    data-testid="checkout-quantity"
-                    class="w-8 text-center font-mono text-base text-foreground"
-                    [attr.aria-label]="ticketQuantity() + ' tickets'"
-                    >{{ ticketQuantity() }}</span
-                  >
-                  <button
-                    type="button"
-                    data-testid="checkout-increase-qty"
-                    (click)="quantityChanged.emit(1)"
-                    [disabled]="isAtMaxTickets() || checkoutLocked()"
-                    [attr.aria-label]="
-                      isAtMaxTickets()
-                        ? 'Cannot increase quantity, maximum tickets reached'
-                        : 'Increase ticket quantity'
-                    "
-                    class="flex h-11 w-11 items-center justify-center rounded bg-background font-mono text-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
-                  >
-                    +
-                  </button>
-                </div>
-              }
+                  +
+                </button>
+              </div>
             </div>
 
-            @if (isResalePurchase()) {
-              <div
-                class="rounded-lg border border-primary/40 bg-primary/10 p-3 font-sans text-xs leading-relaxed text-primary"
-              >
-                <span
-                  class="font-mono text-2xs tracking-wider text-primary uppercase"
-                  >Resale:</span
-                >
-                Resale checkout is limited to one ticket per purchase.
-              </div>
-            } @else if (isAtMaxTickets()) {
+            @if (isAtMaxTickets()) {
               <div
                 class="rounded-lg border border-warning/40 bg-warning/10 p-3 font-sans text-xs leading-relaxed text-foreground dark:text-warning"
               >

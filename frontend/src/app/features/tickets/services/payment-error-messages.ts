@@ -25,7 +25,6 @@ const PAYMENT_ERROR_MESSAGES = {
   ORDER_NOT_OPEN: 'This reservation is no longer open',
   RESERVATION_EXPIRED: 'This reservation has expired. Please try again.',
   EVENT_UNAVAILABLE: 'This event is no longer available for checkout',
-  LISTING_UNAVAILABLE: 'This resale listing is no longer available',
   INVALID_STATE: 'This checkout could not be completed',
   PRICE_MISMATCH: 'Price has changed, please refresh',
   RATE_LIMITED: 'Too many attempts, try again later',

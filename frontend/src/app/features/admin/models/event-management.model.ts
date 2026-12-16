@@ -10,9 +10,6 @@ type ManagementSummary = FunctionReturnType<
 type ManagementPurchases = FunctionReturnType<
   typeof api.events.management.getManagementPurchases
 >;
-type ManagementResale = FunctionReturnType<
-  typeof api.events.management.getManagementResale
->;
 
 // Derived from Convex schema — keep in sync automatically
 export type GuestType = Doc<'guests'>['type'];
@@ -24,8 +21,6 @@ export type EventTierPricingStats = FunctionReturnType<
 // Derived from the narrowed backend wire types. Each surface is consumed
 // independently by the event-management page's per-tab resources.
 export type EventManagementPurchase = ManagementPurchases['purchases'][number];
-export type ResaleListing = ManagementResale['resaleListings'][number];
-export type ResaleMetrics = ManagementResale['resaleMetrics'];
 
 // Frontend view models. Each extends the backend wire type with the
 // frontend-only `id` alias on the event doc (used by routing helpers).
@@ -37,10 +32,6 @@ export type EventManagementSummary = Omit<ManagementSummary, 'event'> & {
 
 export type EventManagementPurchases = Omit<ManagementPurchases, 'event'> & {
   event: EventWithId<ManagementPurchases['event']>;
-};
-
-export type EventManagementResale = Omit<ManagementResale, 'event'> & {
-  event: EventWithId<ManagementResale['event']>;
 };
 
 /**
@@ -58,8 +49,6 @@ export interface SettlementExportInput {
   revenue: ManagementSummary['revenue'];
   revenueByTier: ManagementSummary['revenueByTier'];
   purchases: ManagementPurchases['purchases'];
-  resaleMetrics: ManagementResale['resaleMetrics'];
-  resaleListings: ManagementResale['resaleListings'];
 }
 
 export type TicketReminderAudience = FunctionReturnType<

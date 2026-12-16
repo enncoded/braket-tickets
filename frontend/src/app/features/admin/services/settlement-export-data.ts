@@ -1,7 +1,6 @@
 import {type SettlementExportInput} from '../models/event-management.model';
 
 type SettlementPurchase = SettlementExportInput['purchases'][number];
-type SettlementResaleListing = SettlementExportInput['resaleListings'][number];
 
 export interface RefundTierStats {
   quantity: number;
@@ -78,10 +77,4 @@ export function summarizeSettlementRefunds(
     totalRefundedTickets,
     hasRefunds: refundedPurchases.length > 0,
   };
-}
-
-export function completedResaleListings(
-  resaleListings: SettlementResaleListing[],
-): SettlementResaleListing[] {
-  return resaleListings.filter((listing) => listing.status === 'completed');
 }

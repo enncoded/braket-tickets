@@ -91,8 +91,8 @@ export function ongoingEventStartLowerBound(): string {
 /**
  * Returns true once the event is over: past its explicit end instant when
  * `endDate` is set, otherwise past midnight (platform timezone) after its
- * start date. This is the single event-ended cutoff for purchase/resale
- * gating so overnight events stay open through their actual end time.
+ * start date. This is the single event-ended cutoff for purchase gating
+ * so overnight events stay open through their actual end time.
  */
 export function hasEventEnded(event: {
   date: string;

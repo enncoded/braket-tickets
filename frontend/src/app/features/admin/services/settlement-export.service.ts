@@ -4,7 +4,6 @@ import type {jsPDF as JsPDF} from 'jspdf';
 import {BRAND_PALETTE} from '../../../utils/brand-palette';
 import {LOAD_PDF_EXPORT_DEPENDENCIES} from './pdf-export-loader.token';
 import {
-  completedResaleListings,
   summarizeSettlementRefunds,
   type RefundTierStats,
 } from './settlement-export-data';
@@ -38,7 +37,7 @@ type RevenueByTierEntry = [
  * @example
  * ```typescript
  * // Compose narrowed input from the per-surface management queries
- * const input: SettlementExportInput = composeFromSummaryPurchasesResale(...);
+ * const input: SettlementExportInput = composeFromSummaryPurchases(...);
  * this.settlementExport.export(input);
  * // Downloads: 'summer-party-2026-settlement-2026-01-15.pdf'
  * ```
@@ -70,7 +69,7 @@ export class SettlementExportService {
    * PDF libraries (~500KB) are lazy-loaded to keep the initial bundle smaller.
    *
    * @param data - Narrowed settlement payload composed from the summary,
-   *               purchases, and resale management surfaces.
+   *               purchases management surface.
    * @returns Promise that resolves when the PDF download is triggered.
    *
    * @remarks
@@ -81,14 +80,7 @@ export class SettlementExportService {
     const {jsPDF, autoTable} = await this.loadPdfExportDependencies();
 
     const doc: JsPDF = new jsPDF();
-    const {
-      event,
-      revenue,
-      revenueByTier,
-      purchases,
-      resaleMetrics,
-      resaleListings,
-    } = data;
+    const {event, revenue, revenueByTier, purchases} = data;
 
     const refundSummary = summarizeSettlementRefunds(purchases);
     const {refundsByTier, totalRefundedTickets, hasRefunds} = refundSummary;
@@ -179,21 +171,13 @@ export class SettlementExportService {
       'Braket Platform Fee (2%)',
       `-${formatUsdCents(revenue.platformFeeCents)}`,
     ]);
-    // Lost processing fees: split into primary refunds vs resale refunds so
-    // every visible line item sums exactly to the NET SETTLEMENT total.
-    // revenue.lostProcessingFeeCents is the superset (includes resale seller fees).
-    const resaleLostCents = resaleMetrics?.totalLostProcessingFeesCents ?? 0;
-    const primaryLostCents = revenue.lostProcessingFeeCents - resaleLostCents;
+    // Lost processing fees: every visible line item sums exactly to the NET
+    // SETTLEMENT total.
+    const primaryLostCents = revenue.lostProcessingFeeCents;
     if (primaryLostCents > 0) {
       feeData.push([
         `Lost Fees on Refunds*`,
         `-${formatUsdCents(primaryLostCents)}`,
-      ]);
-    }
-    if (resaleLostCents > 0) {
-      feeData.push([
-        'Lost Fees on Resale Refunds**',
-        `-${formatUsdCents(resaleLostCents)}`,
       ]);
     }
 
@@ -209,29 +193,18 @@ export class SettlementExportService {
       bodyStyles: {textColor: BRAND_PALETTE.tableMutedText},
     });
 
-    // Add footnotes if there are lost fees or resale fees
+    // Add a footnote if there are lost fees
     const hasLostFees = primaryLostCents > 0;
-    const hasResaleFees = resaleLostCents > 0;
-    if (hasLostFees || hasResaleFees) {
-      let footnoteY = getLastAutoTableFinalY(doc, feesY + 4) + 4;
+    if (hasLostFees) {
+      const footnoteY = getLastAutoTableFinalY(doc, feesY + 4) + 4;
       doc.setFontSize(8);
       doc.setFont('helvetica', 'italic');
       doc.setTextColor(BRAND_PALETTE.mutedForeground);
-      if (hasLostFees) {
-        doc.text(
-          '* Payment processors retain their fees even when refunds are issued.',
-          14,
-          footnoteY,
-        );
-        footnoteY += 4;
-      }
-      if (hasResaleFees) {
-        doc.text(
-          '** Processing fees retained by the payment processor on refunds to resale sellers.',
-          14,
-          footnoteY,
-        );
-      }
+      doc.text(
+        '* Payment processors retain their fees even when refunds are issued.',
+        14,
+        footnoteY,
+      );
     }
 
     // --- Summary Section ---
@@ -239,13 +212,9 @@ export class SettlementExportService {
 
     // Adjust for footnotes if present
     if (hasLostFees) summaryY += 8;
-    if (hasResaleFees) summaryY += 4;
 
     // Net revenue (gross minus refunds) for display
     const netGrossCents = revenue.grossCents - revenue.refundedCents;
-    // NOTE: revenue.lostProcessingFeeCents already includes resale seller refund
-    // fees (seller payments are marked 'refunded' and counted in the payments loop).
-    // Do NOT add resaleMetrics.totalLostProcessingFeesCents here — it would double-count.
     const totalFees =
       revenue.processingFeeCents +
       revenue.platformFeeCents +
@@ -280,21 +249,12 @@ export class SettlementExportService {
     });
 
     // Appendix notes if applicable
-    const hasCompletedResales =
-      resaleMetrics && resaleMetrics.completedResales > 0;
-    let noteY = summaryY + 30;
-    if (hasRefunds || hasCompletedResales) {
+    const noteY = summaryY + 30;
+    if (hasRefunds) {
       doc.setFontSize(9);
       doc.setFont('helvetica', 'italic');
       doc.setTextColor(BRAND_PALETTE.mutedForeground);
-      if (hasRefunds) {
-        doc.text('Refund details on Page 2', 14, noteY);
-        noteY += 5;
-      }
-      if (hasCompletedResales) {
-        const resalePage = hasRefunds ? 3 : 2;
-        doc.text(`Resale details on Page ${resalePage}`, 14, noteY);
-      }
+      doc.text('Refund details on Page 2', 14, noteY);
     }
 
     // --- PAGE 2: Refund Appendix (only if there are refunds) ---
@@ -393,96 +353,6 @@ export class SettlementExportService {
             align: 'right',
           },
         );
-      }
-    }
-
-    // --- RESALE APPENDIX PAGE (only if completed resales exist) ---
-    if (hasCompletedResales) {
-      doc.addPage();
-
-      // Header
-      doc.setFontSize(22);
-      doc.setTextColor(BRAND_PALETTE.primary);
-      doc.setFont('helvetica', 'bold');
-      doc.text('RESALE APPENDIX', 14, 22);
-
-      doc.setFontSize(10);
-      doc.setTextColor(BRAND_PALETTE.mutedForeground);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`${event.title} - Resale Summary`, 14, 28);
-
-      // Summary section
-      doc.setFontSize(14);
-      doc.setTextColor(BRAND_PALETTE.primary);
-      doc.setFont('helvetica', 'bold');
-      doc.text('Summary', 14, 45);
-
-      const resaleSummaryData = [
-        ['Total Resold', resaleMetrics.completedResales.toString()],
-        [
-          'Total Refunded to Sellers',
-          formatUsdCents(resaleMetrics.totalRefundedToSellersCents),
-        ],
-        [
-          'Resale Fees Collected',
-          formatUsdCents(resaleMetrics.totalResaleFeesCents),
-        ],
-        [
-          'Lost Processing Fees',
-          `-${formatUsdCents(resaleMetrics.totalLostProcessingFeesCents)}`,
-        ],
-      ];
-
-      autoTable(doc, {
-        body: resaleSummaryData,
-        startY: 49,
-        theme: 'plain',
-        styles: {fontSize: 9, cellPadding: 4},
-        columnStyles: {
-          1: {halign: 'right', fontStyle: 'bold'},
-        },
-        bodyStyles: {textColor: BRAND_PALETTE.tableMutedText},
-      });
-
-      // Transactions table (only completed listings with financial data)
-      const completedListings = completedResaleListings(resaleListings);
-      if (completedListings.length > 0) {
-        const transactionsY = getLastAutoTableFinalY(doc, 49) + 15;
-
-        doc.setFontSize(14);
-        doc.setTextColor(BRAND_PALETTE.primary);
-        doc.setFont('helvetica', 'bold');
-        doc.text('Resale Transactions', 14, transactionsY);
-
-        const transactionHeaders = [
-          ['#', 'Seller', 'Seller Refund', 'Resale Fee', 'Lost Fee'],
-        ];
-        const transactionBody = completedListings.map((listing, index) => [
-          (index + 1).toString(),
-          listing.sellerName,
-          formatUsdCents(listing.sellerRefundAmountCents ?? 0),
-          formatUsdCents(listing.resaleFeeCents ?? 0),
-          `-${formatUsdCents(listing.lostProcessingFeeCents ?? 0)}`,
-        ]);
-
-        autoTable(doc, {
-          head: transactionHeaders,
-          body: transactionBody,
-          startY: transactionsY + 4,
-          theme: 'grid',
-          headStyles: {
-            fillColor: BRAND_PALETTE.primary,
-            textColor: BRAND_PALETTE.white,
-            fontStyle: 'bold',
-          },
-          styles: {fontSize: 9, cellPadding: 4},
-          columnStyles: {
-            0: {halign: 'center', cellWidth: 15},
-            2: {halign: 'right'},
-            3: {halign: 'right'},
-            4: {halign: 'right'},
-          },
-        });
       }
     }
 

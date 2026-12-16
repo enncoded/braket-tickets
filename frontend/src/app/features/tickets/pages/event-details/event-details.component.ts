@@ -22,7 +22,6 @@ import {PaymentService} from '@/features/tickets/services/payment.service';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {type Application} from '@/features/vetting/models/application.model';
 import {CommunitiesService} from '@/core/services/communities.service';
-import {ResaleService} from '@/features/tickets/services/resale.service';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {STRIPE_CONFIG, type StripeConfig} from '@/app.tokens';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -33,7 +32,6 @@ import {BraCommunityAvatarComponent} from '@ui/components/primitives/community-a
 import {BraCodeOfConductLinkComponent} from '@ui/components/primitives/code-of-conduct-link/code-of-conduct-link.component';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {CheckoutSidebarComponent} from '../../components/checkout-sidebar/checkout-sidebar.component';
-import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
 import {safeResourceValue} from '@/utils/resource';
 import {createSubmitGuard} from '@/utils/submit-guard';
@@ -86,7 +84,6 @@ export class EventDetailsComponent {
   communitiesService = inject(CommunitiesService);
   stripeConfig = inject<StripeConfig>(STRIPE_CONFIG);
   dialogService = inject(BraDialogService);
-  resaleService = inject(ResaleService);
   private readonly darkMode = inject(BraDarkMode);
   private readonly sidebarFocus = inject(EventDetailsSidebarFocusService);
   readonly checkoutStore = inject(CheckoutStore);
@@ -268,35 +265,12 @@ export class EventDetailsComponent {
   readonly userTicketCount = computed(
     () => this.availability()?.userTicketCount ?? 0,
   );
-  readonly resaleAvailable = computed(
-    () => this.availability()?.resaleAvailable ?? 0,
-  );
-  readonly resaleEnabled = computed(
-    () => this.availability()?.resaleEnabled ?? false,
-  );
-  private readonly _optimisticSubscriptionOverride = signal<boolean | null>(
-    null,
-  );
-  readonly isSubscribedToResale = computed(() => {
-    const override = this._optimisticSubscriptionOverride();
-    if (override !== null) return override;
-    return this.availability()?.isSubscribedToResaleNotifications ?? false;
-  });
-  readonly isSubscribing = signal(false);
-  readonly isUnsubscribing = signal(false);
-
-  readonly canSeeResale = computed(() => {
-    const evt = this.event();
-    if (!evt || evt.visibility === EVENT_VISIBILITY.PUBLIC) return true;
-    return this.availability()?.purchaseAccess.allowed ?? false;
-  });
 
   readonly checkoutBlockedByVetting = computed(() => {
     const evt = this.event();
     if (!evt || evt.visibility === EVENT_VISIBILITY.PUBLIC) return false;
     return !(this.availability()?.purchaseAccess.allowed ?? false);
   });
-  readonly isResalePurchase = this.checkoutStore.isResalePurchase;
   readonly buyerPricingSummary = computed(() => {
     const evt = this.event();
     if (!evt) {
@@ -305,7 +279,6 @@ export class EventDetailsComponent {
 
     return getBuyerPricingSummary({
       ...evt,
-      isResale: this.isResalePurchase(),
       canSeePrice:
         evt.visibility !== 'public_viewable' || this.auth.isAuthenticated(),
     });
@@ -363,11 +336,7 @@ export class EventDetailsComponent {
       this.ticketSalesStatus() === 'active' ||
       this.ticketSalesStatus() === null;
     const notSoldOut = !this.isSoldOut();
-    return (
-      hasPurchaseAccess &&
-      salesActive &&
-      (notSoldOut || this.isResalePurchase())
-    );
+    return hasPurchaseAccess && salesActive && notSoldOut;
   });
 
   readonly limitReached = computed(() => {
@@ -383,8 +352,6 @@ export class EventDetailsComponent {
       event: this.event,
       remainingTickets: this.remainingTickets,
       userTicketCount: this.userTicketCount,
-      resaleEnabled: this.resaleEnabled,
-      resaleAvailable: this.resaleAvailable,
       isSoldOut: this.isSoldOut,
     });
 
@@ -409,7 +376,6 @@ export class EventDetailsComponent {
       }
 
       untracked(() => {
-        this._optimisticSubscriptionOverride.set(null);
         this.resetPaymentForm();
         this.initializedEventId.set(evt._id);
       });
@@ -535,12 +501,8 @@ export class EventDetailsComponent {
     ) {
       return;
     }
-    if (this.isSoldOut() && !this.isResalePurchase()) {
+    if (this.isSoldOut()) {
       return;
-    }
-
-    if (this.isResalePurchase()) {
-      this.checkoutStore.updateQuantity(0);
     }
 
     this.sidebarFocus.captureCurrentTrigger();
@@ -629,20 +591,13 @@ export class EventDetailsComponent {
         };
       }
 
-      const result = this.isResalePurchase()
-        ? await this.paymentService.startResaleCheckoutSession(
-            this.event()!._id,
-            tier,
-            amount,
-            checkoutTheme,
-          )
-        : await this.paymentService.startPrimaryCheckoutSession(
-            this.event()!._id,
-            this.checkoutQuantity(),
-            tier,
-            amount,
-            checkoutTheme,
-          );
+      const result = await this.paymentService.startPrimaryCheckoutSession(
+        this.event()!._id,
+        this.checkoutQuantity(),
+        tier,
+        amount,
+        checkoutTheme,
+      );
 
       this.checkoutStore.setActiveCheckoutSession(result);
       return {
@@ -680,7 +635,7 @@ export class EventDetailsComponent {
       if (finalState === 'released') {
         this.paymentStatus.set('error');
         this.paymentErrorMessage.set(
-          'Your reservation expired or could not be completed. If you were charged, the organizer will refund it outside the app.',
+          'Your reservation expired or could not be completed. If you were charged, Stripe will refund it automatically.',
         );
         return;
       }
@@ -742,42 +697,5 @@ export class EventDetailsComponent {
         );
       }
     });
-  }
-
-  async subscribeToResaleNotifications() {
-    const eventId = this.event()?._id;
-    if (!eventId || this.isSubscribing() || this.isSubscribedToResale()) return;
-
-    this.isSubscribing.set(true);
-    try {
-      await this.resaleService.subscribeToResaleNotifications(eventId);
-      this._optimisticSubscriptionOverride.set(true);
-      toast.success(
-        "You'll be notified when a resale ticket becomes available",
-      );
-    } catch (err: unknown) {
-      toast.error(extractErrorMessage(err));
-      logger.error('Failed to subscribe to resale notifications', err);
-    } finally {
-      this.isSubscribing.set(false);
-    }
-  }
-
-  async unsubscribeFromResaleNotifications() {
-    const eventId = this.event()?._id;
-    if (!eventId || this.isUnsubscribing() || !this.isSubscribedToResale())
-      return;
-
-    this.isUnsubscribing.set(true);
-    try {
-      await this.resaleService.unsubscribeFromResaleNotifications(eventId);
-      this._optimisticSubscriptionOverride.set(false);
-      toast.success('You will no longer receive resale notifications');
-    } catch (err: unknown) {
-      toast.error(extractErrorMessage(err));
-      logger.error('Failed to unsubscribe from resale notifications', err);
-    } finally {
-      this.isUnsubscribing.set(false);
-    }
   }
 }

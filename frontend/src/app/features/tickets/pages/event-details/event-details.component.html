@@ -338,14 +338,6 @@
                 <app-event-ticket-status
                   [ticketSalesStatus]="ticketSalesStatus()"
                   [isSoldOut]="isSoldOut()"
-                  [resaleEnabled]="resaleEnabled()"
-                  [resaleAvailable]="resaleAvailable()"
-                  [canSeeResale]="canSeeResale()"
-                  [isSubscribedToResale]="isSubscribedToResale()"
-                  [isSubscribing]="isSubscribing()"
-                  [isUnsubscribing]="isUnsubscribing()"
-                  (subscribeRequested)="subscribeToResaleNotifications()"
-                  (unsubscribeRequested)="unsubscribeFromResaleNotifications()"
                 />
               </div>
             }
@@ -363,8 +355,6 @@
                   >
                     @if (isPaymentSidebarOpen()) {
                       Ordering...
-                    } @else if (isResalePurchase()) {
-                      Get Resale Ticket
                     } @else {
                       Get Tickets
                     }
@@ -491,7 +481,6 @@
       [isGuest]="!auth.user()"
       [guestEmail]="guestEmail()"
       [termsAccepted]="guestTermsAccepted()"
-      [isResalePurchase]="isResalePurchase()"
       (guestEmailCollected)="onGuestEmailCollected($event)"
       (termsAcceptedChange)="onGuestTermsAcceptedChange($event)"
       (closeRequested)="closePaymentSidebar()"

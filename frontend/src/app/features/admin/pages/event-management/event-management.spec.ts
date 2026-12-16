@@ -13,7 +13,6 @@ import {EventManagementHarness} from './event-management.harness';
 import {AdminEventsService} from '@/features/admin/services/admin-events.service';
 import {SettlementExportService} from '@/features/admin/services/settlement-export.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
-import {ResaleService} from '@/features/tickets/services/resale.service';
 import {CONVEX} from 'convex-angular';
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
@@ -26,7 +25,6 @@ import {
 import {logger} from '@/utils/logger';
 import {
   type EventManagementPurchases,
-  type EventManagementResale,
   type EventManagementSummary,
   type EventTierPricingStats,
   type TicketReminderAudience,
@@ -58,14 +56,15 @@ async function fillRichTextBody(
 }
 
 interface AdminEventsServiceMock {
+  refundPayment: Mock;
+  forceRefundAll: Mock;
+  refundTicket: Mock;
   getManagementSummary: Mock;
   getManagementPurchases: Mock;
-  getManagementResale: Mock;
   getTierPricingStats: Mock;
   listImportedTickets: Mock;
   getTicketPdf: Mock;
   sendTicketPurchaseReminder: Mock;
-  updateResaleSettings: Mock;
 }
 
 /**
@@ -85,8 +84,6 @@ interface FullMockData {
   revenue: EventManagementSummary['revenue'];
   revenueByTier: EventManagementSummary['revenueByTier'];
   checkInStats: EventManagementSummary['checkInStats'];
-  resaleMetrics: EventManagementResale['resaleMetrics'];
-  resaleListings: EventManagementResale['resaleListings'];
 }
 
 function summaryOf(data: FullMockData): EventManagementSummary {
@@ -110,20 +107,8 @@ function purchasesOf(data: FullMockData): EventManagementPurchases {
   return {event: data.event, purchases: data.purchases};
 }
 
-function resaleOf(data: FullMockData): EventManagementResale {
-  return {
-    event: data.event,
-    resaleMetrics: data.resaleMetrics,
-    resaleListings: data.resaleListings,
-  };
-}
-
 interface AlertDialogServiceMock {
   confirm: Mock;
-}
-
-interface ResaleServiceMock {
-  cancelResaleListing: Mock;
 }
 
 interface SettlementExportServiceMock {
@@ -137,7 +122,6 @@ describe('EventManagement', () => {
   let harness: EventManagementHarness;
   let adminEventsServiceMock: AdminEventsServiceMock;
   let alertDialogServiceMock: AlertDialogServiceMock;
-  let resaleServiceMock: ResaleServiceMock;
   let settlementExportServiceMock: SettlementExportServiceMock;
   let convexMock: MockConvexClient;
   let reminderAudienceData: TicketReminderAudience;
@@ -201,8 +185,6 @@ describe('EventManagement', () => {
       visibility: 'public',
       id: eventId,
       organizerId: 'org1' as Id<'organizers'>,
-      resaleEnabled: false,
-      resaleFeePct: 4.2,
     },
     soldCount: 3,
     heldCount: 0,
@@ -261,18 +243,6 @@ describe('EventManagement', () => {
       checkInRate: 0.33,
       buckets: [{time: 1748822400000, count: 1}],
     },
-    resaleMetrics: {
-      totalListings: 0,
-      activeListings: 0,
-      pendingListings: 0,
-      completedResales: 0,
-      cancelledListings: 0,
-      totalRefundedToSellersCents: 0,
-      totalResaleFeesCents: 0,
-      totalLostProcessingFeesCents: 0,
-      notificationSubscribers: 0,
-    },
-    resaleListings: [],
   };
 
   async function reloadManagementData(data: FullMockData): Promise<void> {
@@ -282,12 +252,8 @@ describe('EventManagement', () => {
     adminEventsServiceMock.getManagementPurchases.mockResolvedValue(
       purchasesOf(data),
     );
-    adminEventsServiceMock.getManagementResale.mockResolvedValue(
-      resaleOf(data),
-    );
     fixture.componentInstance.summaryResource.reload();
     fixture.componentInstance.purchasesResource.reload();
-    fixture.componentInstance.resaleResource.reload();
     await fixture.whenStable().catch(() => undefined);
     fixture.detectChanges();
   }
@@ -316,9 +282,11 @@ describe('EventManagement', () => {
     };
 
     adminEventsServiceMock = {
+      refundPayment: vi.fn().mockResolvedValue(true),
+      forceRefundAll: vi.fn().mockResolvedValue(true),
+      refundTicket: vi.fn().mockResolvedValue(true),
       getManagementSummary: vi.fn().mockResolvedValue(summaryOf(mockData)),
       getManagementPurchases: vi.fn().mockResolvedValue(purchasesOf(mockData)),
-      getManagementResale: vi.fn().mockResolvedValue(resaleOf(mockData)),
       getTierPricingStats: vi
         .fn()
         .mockImplementation(() => Promise.resolve(tierPricingStatsData)),
@@ -330,16 +298,12 @@ describe('EventManagement', () => {
         segment: 'approved_no_ticket',
         recipientCount: 4,
       }),
-      updateResaleSettings: vi.fn().mockResolvedValue(undefined),
     };
 
     alertDialogServiceMock = {
       confirm: vi.fn(),
     };
 
-    resaleServiceMock = {
-      cancelResaleListing: vi.fn().mockResolvedValue(undefined),
-    };
     settlementExportServiceMock = {
       export: vi.fn().mockResolvedValue(undefined),
     };
@@ -441,7 +405,6 @@ describe('EventManagement', () => {
           useValue: settlementExportServiceMock,
         },
         {provide: BraAlertDialogService, useValue: alertDialogServiceMock},
-        {provide: ResaleService, useValue: resaleServiceMock},
         {provide: CONVEX, useValue: convexMock},
         {
           provide: ActivatedRoute,
@@ -519,7 +482,6 @@ describe('EventManagement', () => {
           useValue: settlementExportServiceMock,
         },
         {provide: BraAlertDialogService, useValue: alertDialogServiceMock},
-        {provide: ResaleService, useValue: resaleServiceMock},
         {provide: CONVEX, useValue: convexMock},
         {
           provide: ActivatedRoute,
@@ -569,9 +531,6 @@ describe('EventManagement', () => {
     expect(adminEventsServiceMock.getManagementPurchases).toHaveBeenCalledWith(
       'event1',
     );
-    expect(adminEventsServiceMock.getManagementResale).toHaveBeenCalledWith(
-      'event1',
-    );
     expect(await harness.getTicketsSoldText()).toContain('3 / 10');
     expect(await harness.getPurchaseCountText()).toBe('1');
   });
@@ -603,7 +562,6 @@ describe('EventManagement', () => {
     expect(await harness.getActiveTabAttribute('analytics')).toBe('true');
     expect(await harness.getActiveTabAttribute('buyers')).toBe('false');
     expect(await harness.getActiveTabAttribute('guests')).toBe('false');
-    expect(await harness.getActiveTabAttribute('resale')).toBe('false');
     expect(await harness.getActiveTabAttribute('email')).toBe('false');
   });
 
@@ -626,6 +584,142 @@ describe('EventManagement', () => {
   it('should show count badges on buyers and guests tabs', async () => {
     expect(await harness.getTabBadgeText('buyers')).toBe('1');
     expect(await harness.getTabBadgeText('guests')).toBe('0');
+  });
+
+  describe('refund actions', () => {
+    it('should open a confirmation dialog before refunding a payment', async () => {
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      await harness.clickRefundPaymentAction(purchaseId);
+
+      expect(alertDialogServiceMock.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          zTitle: 'Refund Payment',
+          zOkText: 'Refund Payment',
+          zOkDestructive: true,
+          zMaskClosable: false,
+        }),
+      );
+    });
+
+    it('should refund a payment after confirmation', async () => {
+      alertDialogServiceMock.confirm.mockImplementation(
+        (config: {zOnOk?: (() => void | Promise<void>) | undefined}) => {
+          void config.zOnOk?.();
+        },
+      );
+
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      await harness.clickRefundPaymentAction(purchaseId);
+      await fixture.whenStable();
+
+      expect(adminEventsServiceMock.refundPayment).toHaveBeenCalledWith(
+        purchaseId,
+      );
+    });
+
+    it('should render a force refund all action for paid purchases', async () => {
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(await harness.hasForceRefundAllAction(purchaseId)).toBe(true);
+    });
+
+    it('should give repeated purchase refund actions row-specific accessible names', async () => {
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(await harness.getRefundPaymentActionAriaLabel(purchaseId)).toBe(
+        'Refund payment for Test User, test@example.com, order ORDER1',
+      );
+      expect(await harness.getForceRefundAllActionAriaLabel(purchaseId)).toBe(
+        'Force refund all tickets for Test User, test@example.com, order ORDER1',
+      );
+    });
+
+    it('should open a confirmation dialog before force refunding all tickets', async () => {
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      await harness.clickForceRefundAllAction(purchaseId);
+
+      expect(alertDialogServiceMock.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          zTitle: 'Force Refund All',
+          zOkText: 'Force Refund All',
+          zOkDestructive: true,
+          zMaskClosable: false,
+        }),
+      );
+    });
+
+    it('should force refund all tickets after confirmation', async () => {
+      alertDialogServiceMock.confirm.mockImplementation(
+        (config: {zOnOk?: (() => void | Promise<void>) | undefined}) => {
+          void config.zOnOk?.();
+        },
+      );
+
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      await harness.clickForceRefundAllAction(purchaseId);
+      await fixture.whenStable();
+
+      expect(adminEventsServiceMock.forceRefundAll).toHaveBeenCalledWith(
+        purchaseId,
+      );
+    });
+
+    it('should keep force refund all enabled when a partial refund left used tickets behind', async () => {
+      const partiallyRefundedData = structuredClone(mockData);
+      const purchase = partiallyRefundedData.purchases[0];
+      purchase.status = 'refunded';
+      purchase.tickets[0].status = 'refunded';
+      purchase.tickets[1].status = 'used';
+      purchase.refundedAmountCents = 2500;
+
+      await reloadManagementData(partiallyRefundedData);
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(await harness.hasForceRefundAllAction(purchaseId)).toBe(true);
+      expect(await harness.isForceRefundAllActionDisabled(purchaseId)).toBe(
+        false,
+      );
+    });
+
+    it('should confirm force refund all with the remaining refundable balance', async () => {
+      const partiallyRefundedData = structuredClone(mockData);
+      const purchase = partiallyRefundedData.purchases[0];
+      purchase.tickets[0].status = 'refunded';
+      purchase.tickets[1].status = 'used';
+      purchase.refundedAmountCents = 2500;
+
+      await reloadManagementData(partiallyRefundedData);
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      await harness.clickForceRefundAllAction(purchaseId);
+
+      const lastConfirmCall = alertDialogServiceMock.confirm.mock.calls.at(
+        -1,
+      ) as unknown[] | undefined;
+      const confirmOptions = lastConfirmCall?.[0] as
+        {zDescription?: string} | undefined;
+      expect(confirmOptions?.zDescription).toContain('$25.00');
+    });
   });
 
   it('should render reminder recipient count in buyers tab', async () => {
@@ -683,16 +777,95 @@ describe('EventManagement', () => {
     expect(await errorHarness.isReminderSendDisabled()).toBe(true);
   });
 
-  it('should expand a multi-ticket purchase to show ticket rows', async () => {
-    await harness.clickTab('buyers');
-    fixture.detectChanges();
+  describe('single ticket refunds', () => {
+    it('should expand a multi-ticket purchase to show ticket rows', async () => {
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
 
-    expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(false);
+      expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(false);
 
-    await harness.clickPurchaseTicketsToggle(purchaseId);
-    fixture.detectChanges();
+      await harness.clickPurchaseTicketsToggle(purchaseId);
+      fixture.detectChanges();
 
-    expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(true);
+      expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(true);
+    });
+
+    it('should call payments.refundTicket when refunding a valid ticket', async () => {
+      alertDialogServiceMock.confirm.mockImplementation(
+        (config: {zOnOk?: (() => void | Promise<void>) | undefined}) => {
+          void config.zOnOk?.();
+        },
+      );
+
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await harness.clickPurchaseTicketsToggle(purchaseId);
+      fixture.detectChanges();
+
+      await harness.clickTicketRefund('ticket-1');
+      await fixture.whenStable();
+
+      expect(adminEventsServiceMock.refundTicket).toHaveBeenCalledWith(
+        'ticket-1',
+      );
+    });
+
+    it('should show non-refundable ticket status without refund action', async () => {
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await harness.clickPurchaseTicketsToggle(purchaseId);
+      fixture.detectChanges();
+
+      expect(await harness.getTicketStatusText('ticket-2')).toContain('used');
+      expect(await harness.hasTicketRefundButton('ticket-2')).toBe(false);
+    });
+
+    it('should give repeated ticket refund actions row-specific accessible names', async () => {
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await harness.clickPurchaseTicketsToggle(purchaseId);
+      fixture.detectChanges();
+
+      expect(await harness.getTicketRefundAriaLabel('ticket-1')).toBe(
+        'Refund ticket 1 for Test User, test@example.com, order ORDER1',
+      );
+    });
+
+    it('should disable same-purchase refund controls while single-ticket refund is in flight', async () => {
+      let resolveRefund: ((value: boolean) => void) | undefined;
+      const pendingRefund = new Promise<boolean>((resolve) => {
+        resolveRefund = resolve;
+      });
+      adminEventsServiceMock.refundTicket.mockReturnValueOnce(pendingRefund);
+
+      alertDialogServiceMock.confirm.mockImplementation(
+        (config: {zOnOk?: (() => void | Promise<void>) | undefined}) => {
+          void config.zOnOk?.();
+        },
+      );
+
+      await harness.clickTab('buyers');
+      fixture.detectChanges();
+      await harness.clickPurchaseTicketsToggle(purchaseId);
+      fixture.detectChanges();
+
+      await harness.clickTicketRefund('ticket-1');
+      await Promise.resolve();
+      fixture.detectChanges();
+
+      expect(await harness.isTicketRefundDisabled('ticket-1')).toBe(true);
+      expect(await harness.isRefundPaymentActionDisabled(purchaseId)).toBe(
+        true,
+      );
+      expect(await harness.isForceRefundAllActionDisabled(purchaseId)).toBe(
+        true,
+      );
+
+      resolveRefund?.(true);
+      await Promise.resolve();
+      fixture.detectChanges();
+      await fixture.whenStable();
+    });
   });
 
   describe('a11y: ARIA tab pattern', () => {
@@ -702,7 +875,6 @@ describe('EventManagement', () => {
       );
       expect(await harness.getTabAriaControls('buyers')).toBe('panel-buyers');
       expect(await harness.getTabAriaControls('guests')).toBe('panel-guests');
-      expect(await harness.getTabAriaControls('resale')).toBe('panel-resale');
       expect(await harness.getTabAriaControls('email')).toBe('panel-email');
     });
 
@@ -710,7 +882,6 @@ describe('EventManagement', () => {
       expect(await harness.getTabTabindex('analytics')).toBe('0');
       expect(await harness.getTabTabindex('buyers')).toBe('-1');
       expect(await harness.getTabTabindex('guests')).toBe('-1');
-      expect(await harness.getTabTabindex('resale')).toBe('-1');
       expect(await harness.getTabTabindex('email')).toBe('-1');
 
       await harness.clickTab('guests');
@@ -719,7 +890,6 @@ describe('EventManagement', () => {
       expect(await harness.getTabTabindex('analytics')).toBe('-1');
       expect(await harness.getTabTabindex('buyers')).toBe('-1');
       expect(await harness.getTabTabindex('guests')).toBe('0');
-      expect(await harness.getTabTabindex('resale')).toBe('-1');
       expect(await harness.getTabTabindex('email')).toBe('-1');
     });
 
@@ -757,75 +927,6 @@ describe('EventManagement', () => {
 
       const analyticsVisible = await harness.getPanelAttributes('analytics');
       expect(analyticsVisible.hidden).toBeNull();
-    });
-  });
-
-  describe('resale tab', () => {
-    it('should switch to resale tab', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      expect(await harness.getActiveTabAttribute('resale')).toBe('true');
-      expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
-    });
-
-    it('should not show resale badge when no active listings', async () => {
-      expect(await harness.getResaleTabBadgeText()).toBeNull();
-    });
-
-    it('should show resale toggle as off by default', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      expect(await harness.isResaleToggleChecked()).toBe(false);
-    });
-
-    it('should render resale panel with correct ARIA attributes', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      const panel = await harness.getPanelAttributes('resale');
-      expect(panel.id).toBe('panel-resale');
-      expect(panel.labelledby).toBe('tab-resale');
-      expect(panel.tabindex).toBe('0');
-    });
-
-    it('should show empty state in queue when no listings', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      expect(await harness.getResaleQueueCountText()).toBe('0 active');
-      expect(await harness.getResaleListingRowCount()).toBe(0);
-    });
-
-    it('should show metrics with zero values by default', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      expect(await harness.getResaleCompletedCountText()).toBe('0');
-      expect(await harness.getResaleNotificationSubsText()).toBe('0');
-    });
-
-    it('should not render negative zero for lost processing fees', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      const text = (await harness.getResaleLostProcessingFeesText()) ?? '';
-      expect(text).not.toContain('-$0.00');
-    });
-
-    it('should call toggleResaleEnabled when toggle is clicked', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      await harness.clickResaleToggle();
-
-      expect(adminEventsServiceMock.updateResaleSettings).toHaveBeenCalledWith(
-        'event1',
-        {
-          resaleEnabled: true,
-        },
-      );
     });
   });
 
@@ -952,88 +1053,6 @@ describe('EventManagement', () => {
       );
 
       pendingFixture.destroy();
-    });
-  });
-
-  describe('resale tab with active listings', () => {
-    const listingId =
-      'listing1' as EventManagementResale['resaleListings'][number]['_id'];
-    const sellerId =
-      'seller1' as EventManagementResale['resaleListings'][number]['sellerId'];
-    const ticketId =
-      'ticket1' as EventManagementResale['resaleListings'][number]['ticketId'];
-
-    const mockDataWithResale: FullMockData = {
-      ...mockData,
-      event: {
-        ...mockData.event,
-        resaleEnabled: true,
-        resaleFeePct: 4.2,
-      },
-      resaleMetrics: {
-        totalListings: 3,
-        activeListings: 1,
-        pendingListings: 1,
-        completedResales: 2,
-        cancelledListings: 0,
-        totalRefundedToSellersCents: 4800,
-        totalResaleFeesCents: 210,
-        totalLostProcessingFeesCents: 145,
-        notificationSubscribers: 5,
-      },
-      resaleListings: [
-        {
-          _id: listingId,
-          _creationTime: 1700000000000,
-          ticketId,
-          eventId,
-          sellerId,
-          sellerName: 'Jane Doe',
-          sellerEmail: 'jane@example.com',
-          status: 'listed',
-        },
-      ],
-    };
-
-    beforeEach(async () => {
-      await reloadManagementData(mockDataWithResale);
-      fixture.detectChanges();
-    });
-
-    it('should show resale tab badge with active listing count', async () => {
-      // 1 listed + 0 pending in our mock = 1
-      expect(await harness.getResaleTabBadgeText()).toBe('1');
-    });
-
-    it('should show resale toggle as on', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      expect(await harness.isResaleToggleChecked()).toBe(true);
-    });
-
-    it('should show listing rows in queue', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      expect(await harness.getResaleListingRowCount()).toBeGreaterThanOrEqual(
-        1,
-      );
-    });
-
-    it('should show metrics with correct values', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      expect(await harness.getResaleCompletedCountText()).toBe('2');
-      expect(await harness.getResaleNotificationSubsText()).toBe('5');
-    });
-
-    it('should show queue count as active', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      expect(await harness.getResaleQueueCountText()).toBe('1 active');
     });
   });
 

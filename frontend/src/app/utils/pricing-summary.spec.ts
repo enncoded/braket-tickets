@@ -30,24 +30,11 @@ describe('formatUsdCents', () => {
 
 describe('getBuyerPricingSummary', () => {
   it('preserves trailing zeros across regular unit and total copy', () => {
-    expect(
-      getBuyerPricingSummary({price: 1050, quantity: 3}),
-    ).toMatchObject({
+    expect(getBuyerPricingSummary({price: 1050, quantity: 3})).toMatchObject({
       kind: 'regular',
       primaryText: '$10.50',
       ariaLabel: '$10.50 regular ticket price',
       unitAmountCents: 1050,
-      totalAmountCents: 3150,
-    });
-  });
-
-  it('preserves trailing zeros in resale total copy', () => {
-    expect(
-      getBuyerPricingSummary({price: 1050, isResale: true, quantity: 3}),
-    ).toMatchObject({
-      kind: 'resale',
-      primaryText: '$10.50 each resale',
-      secondaryText: '$31.50 total',
       totalAmountCents: 3150,
     });
   });
@@ -88,17 +75,6 @@ describe('getBuyerPricingSummary', () => {
       primaryText: 'Sign in for pricing',
       unitAmountCents: null,
       totalAmountCents: null,
-    });
-  });
-
-  it('keeps resale quantity math explicit', () => {
-    expect(
-      getBuyerPricingSummary({price: 2500, isResale: true, quantity: 2}),
-    ).toMatchObject({
-      kind: 'resale',
-      primaryText: '$25 each resale',
-      secondaryText: '$50 total',
-      totalAmountCents: 5000,
     });
   });
 });

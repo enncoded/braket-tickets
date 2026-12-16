@@ -2,7 +2,6 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TicketsComponent} from './tickets.component';
 import {PaymentService} from '@/features/tickets/services/payment.service';
 import {AuthService} from '@/core/services/auth.service';
-import {ResaleService} from '@/features/tickets/services/resale.service';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {
@@ -66,16 +65,7 @@ describe('TicketsComponent', () => {
     logout: vi.fn(),
   };
 
-  const resaleServiceMock = {
-    listTicketForResale: vi.fn().mockResolvedValue('listing-1'),
-    cancelResaleListing: vi.fn().mockResolvedValue(undefined),
-  };
-
   let availabilityByKey: Record<string, Record<string, unknown>>;
-  let resaleListingsByKey: Record<
-    string,
-    Record<string, {_id: string; ticketId: string; status: string}[]>
-  >;
 
   const convexClientMock: MockConvexClient = createMockConvexClient();
   const browserPlatformMock = {
@@ -100,14 +90,6 @@ describe('TicketsComponent', () => {
         _creationTime: Date.now(),
         title: 'Test Event',
         date: '2026-06-01',
-        resaleEnabled: true,
-        resaleFeePct: 4.2,
-      },
-      resaleSellerSettlement: {
-        sellerPaidAmount: 2500,
-        resaleFeeCents: 105,
-        sellerRefundAmount: 2395,
-        lostProcessingFeeCents: 103,
       },
       ...overrides,
     };
@@ -120,7 +102,6 @@ describe('TicketsComponent', () => {
     ticketsError.set(undefined);
     authSettledSignal.set(true);
     availabilityByKey = {};
-    resaleListingsByKey = {};
     vi.clearAllMocks();
     browserPlatformMock.writeClipboardText.mockResolvedValue(undefined);
     paymentServiceMock.getMyTicketPdf.mockResolvedValue(
@@ -132,9 +113,7 @@ describe('TicketsComponent', () => {
     convexClientMock.onUpdate = vi.fn(
       (query: unknown, args: unknown, onData: (value: unknown) => void) => {
         const eventIds = (args as {eventIds?: string[]} | undefined)?.eventIds;
-        const source = isBatchAvailabilityQuery(query)
-          ? availabilityByKey
-          : resaleListingsByKey;
+        const source = availabilityByKey;
         // Emit on a microtask to mirror the real Convex client: injectQueries
         // registers the active subscription only after onUpdate returns, so a
         // synchronous first emission would be silently discarded.
@@ -156,7 +135,6 @@ describe('TicketsComponent', () => {
       providers: [
         {provide: PaymentService, useValue: paymentServiceMock},
         {provide: AuthService, useValue: authServiceMock},
-        {provide: ResaleService, useValue: resaleServiceMock},
         {provide: CONVEX, useValue: convexClientMock},
         {provide: BrowserPlatformService, useValue: browserPlatformMock},
         provideRouter([]),
@@ -269,178 +247,6 @@ describe('TicketsComponent', () => {
     expect(toast.success).toHaveBeenCalledWith('Ticket PDF download started.');
   });
 
-  describe('resale - State B: eligible to list', () => {
-    beforeEach(async () => {
-      const key = 'E1';
-      availabilityByKey[key] = {
-        E1: {isSoldOut: false, resaleAvailable: 0, resaleEnabled: true},
-      };
-      resaleListingsByKey[key] = {
-        E1: [],
-      };
-
-      ticketsValue.set([makeTicket()]);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      fixture.detectChanges();
-    });
-
-    it('should show List for Resale button when resale is enabled', async () => {
-      const card = await harness.getTicketCard(0);
-      expect(await card.hasListForResaleButton()).toBe(true);
-    });
-
-    it('should not show List for Resale for a ticket without an order', async () => {
-      // A transferred ticket has no orderId: the platform does not sell it and
-      // the resale settlement has nothing to refund.
-      ticketsValue.set([makeTicket({orderId: undefined})]);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      const card = await harness.getTicketCard(0);
-      expect(await card.hasListForResaleButton()).toBe(false);
-    });
-
-    it('should not show cancel button when no listing exists', async () => {
-      const card = await harness.getTicketCard(0);
-      expect(await card.hasCancelListingButton()).toBe(false);
-    });
-
-    it('should open a confirmation flow before listing', async () => {
-      const card = await harness.getTicketCard(0);
-      await card.clickListForResale();
-      fixture.detectChanges();
-
-      expect(await card.hasResaleConfirmationPanel()).toBe(true);
-      await card.waitForConfirmResaleListingFocus();
-      expect(await card.isConfirmResaleListingFocused()).toBe(true);
-      expect(resaleServiceMock.listTicketForResale).not.toHaveBeenCalled();
-    });
-
-    it('should disclose seller payout math before listing', async () => {
-      const card = await harness.getTicketCard(0);
-      await card.clickListForResale();
-      fixture.detectChanges();
-
-      const disclosure = await card.getResaleSellerDisclosureText();
-      expect(disclosure).toContain('Original ticket price');
-      expect(disclosure).toContain('$25');
-      expect(disclosure).toContain('4.2%');
-      expect(disclosure).toContain('$1.05');
-      expect(disclosure).toContain('$23.95');
-      expect(disclosure).not.toContain('$1.03');
-      const disclosureNote = await card.getResaleSellerDisclosureNoteText();
-      expect(disclosureNote).toContain('$1.03');
-    });
-
-    it('should block resale confirmation when payout math is unavailable', async () => {
-      ticketsValue.set([makeTicket({resaleSellerSettlement: undefined})]);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      const card = await harness.getTicketCard(0);
-      await card.clickListForResale();
-      fixture.detectChanges();
-
-      expect(await card.getResaleSellerDisclosureText()).toBeNull();
-      const unavailableText =
-        await card.getResaleSellerDisclosureUnavailableText();
-      expect(unavailableText).toContain("We can't calculate the resale payout");
-      expect(await card.isConfirmResaleListingDisabled()).toBe(true);
-      await card.clickConfirmResaleListing();
-      await fixture.whenStable();
-      expect(resaleServiceMock.listTicketForResale).not.toHaveBeenCalled();
-    });
-
-    it('should close the confirmation flow without listing', async () => {
-      const card = await harness.getTicketCard(0);
-      await card.clickListForResale();
-      fixture.detectChanges();
-
-      await card.clickCancelResaleFlow();
-      fixture.detectChanges();
-
-      expect(await card.hasResaleConfirmationPanel()).toBe(false);
-      expect(resaleServiceMock.listTicketForResale).not.toHaveBeenCalled();
-    });
-
-    it('should call resaleService.listTicketForResale after confirmation', async () => {
-      const card = await harness.getTicketCard(0);
-      await card.clickListForResale();
-      fixture.detectChanges();
-
-      await card.clickConfirmResaleListing();
-      await fixture.whenStable();
-
-      expect(resaleServiceMock.listTicketForResale).toHaveBeenCalledWith('T1');
-    });
-
-    it('should show listed state immediately after successful confirmation', async () => {
-      const card = await harness.getTicketCard(0);
-      await card.clickListForResale();
-      fixture.detectChanges();
-
-      await card.clickConfirmResaleListing();
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      expect(await card.getStatusBadgeText()).toBe('LISTED');
-      expect(await card.hasListForResaleButton()).toBe(false);
-      expect(await card.hasCancelListingButton()).toBe(true);
-    });
-
-    it('should rely on realtime query updates instead of manual refresh', async () => {
-      const card = await harness.getTicketCard(0);
-      await card.clickListForResale();
-      fixture.detectChanges();
-
-      await card.clickConfirmResaleListing();
-      await fixture.whenStable();
-      expect(paymentServiceMock.triggerRefresh).not.toHaveBeenCalled();
-    });
-
-    it('should disable other resale entry buttons while a listing is in flight', async () => {
-      let resolveListing!: (listingId: string) => void;
-      resaleServiceMock.listTicketForResale.mockReturnValueOnce(
-        new Promise<string>((resolve) => {
-          resolveListing = resolve;
-        }),
-      );
-      ticketsValue.set([
-        makeTicket({_id: 'T1', eventId: 'E1'}),
-        makeTicket({
-          _id: 'T2',
-          eventId: 'E2',
-          resolvedEvent: {
-            _id: 'E2',
-            _creationTime: Date.now(),
-            title: 'Second Event',
-            date: '2026-06-02',
-            resaleEnabled: true,
-          },
-        }),
-      ]);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      const firstCard = await harness.getTicketCard(0);
-      const secondCard = await harness.getTicketCard(1);
-      await firstCard.clickListForResale();
-      fixture.detectChanges();
-      await firstCard.clickConfirmResaleListing();
-      fixture.detectChanges();
-
-      expect(await secondCard.isListForResaleDisabled()).toBe(true);
-
-      resolveListing('listing-1');
-      await fixture.whenStable();
-      fixture.detectChanges();
-    });
-  });
-
   describe('transfer', () => {
     async function openTransferPanel() {
       const card = await harness.getTicketCard(0);
@@ -460,9 +266,8 @@ describe('TicketsComponent', () => {
 
     beforeEach(async () => {
       availabilityByKey['E1'] = {
-        E1: {isSoldOut: false, resaleAvailable: 0, resaleEnabled: true},
+        E1: {isSoldOut: false},
       };
-      resaleListingsByKey['E1'] = {E1: []};
 
       ticketsValue.set([makeTicket()]);
       fixture.detectChanges();
@@ -660,45 +465,6 @@ describe('TicketsComponent', () => {
 
       expect(await harness.hasTransferSuccess()).toBe(false);
     });
-
-    it('should hide the resale button while the transfer panel is open', async () => {
-      const card = await openTransferPanel();
-      expect(await card.hasListForResaleButton()).toBe(false);
-    });
-  });
-
-  describe('resale - State A: resale not enabled', () => {
-    it('should not show resale button when event has resale disabled', async () => {
-      ticketsValue.set([
-        makeTicket({
-          resolvedEvent: {
-            _id: 'E1',
-            _creationTime: Date.now(),
-            title: 'Test Event',
-            date: '2026-06-01',
-            resaleEnabled: false,
-          },
-        }),
-      ]);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      const card = await harness.getTicketCard(0);
-      expect(await card.hasListForResaleButton()).toBe(false);
-    });
-  });
-
-  describe('resale - non-valid tickets', () => {
-    it('should not show List for Resale for used tickets', async () => {
-      ticketsValue.set([makeTicket({status: 'used'})]);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      const card = await harness.getTicketCard(0);
-      expect(await card.hasListForResaleButton()).toBe(false);
-    });
   });
 
   describe('error state', () => {
@@ -727,9 +493,9 @@ describe('TicketsComponent', () => {
     });
 
     it('should set hasLoadError when an availability chunk subscription errors', async () => {
-      // Route the getBatchAvailability subscription to its error callback while
-      // leaving resale subscriptions healthy — a single errored chunk must
-      // surface the branded error state. Emit on a microtask so injectQueries
+      // Route the getBatchAvailability subscription to its error callback — a
+      // single errored chunk must surface the branded error state. Emit on a
+      // microtask so injectQueries
       // has registered the active subscription (real Convex never emits
       // synchronously from onUpdate).
       convexClientMock.onUpdate = vi.fn(

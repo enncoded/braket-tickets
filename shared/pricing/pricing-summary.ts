@@ -7,16 +7,11 @@ export interface BuyerPricingInput {
   slidingScaleMin?: number;
   slidingScaleMax?: number;
   supporterDefaultPrice?: number;
-  isResale?: boolean;
   quantity?: number;
   canSeePrice?: boolean;
 }
 
-export type BuyerPricingKind =
-  | 'regular'
-  | 'sliding_scale'
-  | 'resale'
-  | 'sign_in_required';
+export type BuyerPricingKind = 'regular' | 'sliding_scale' | 'sign_in_required';
 
 export interface BuyerPricingSummary {
   kind: BuyerPricingKind;
@@ -48,9 +43,8 @@ export function formatUsdCents(cents: number): string {
  *
  * Pricing mode precedence is intentional:
  * 1. `canSeePrice === false` hides prices and returns sign-in-required copy.
- * 2. `isResale === true` returns resale unit/total copy.
- * 3. `slidingScaleEnabled === true` returns sliding-scale range copy.
- * 4. Otherwise, regular pricing is returned.
+ * 2. `slidingScaleEnabled === true` returns sliding-scale range copy.
+ * 3. Otherwise, regular pricing is returned.
  *
  * @param input Event or ticket pricing fields plus display-context flags.
  * @returns A {@link BuyerPricingSummary} with display text, accessible label,
@@ -71,25 +65,6 @@ export function getBuyerPricingSummary(
 
   const quantity = Math.max(1, input.quantity ?? 1);
   const regularPrice = Math.max(0, input.price);
-
-  if (input.isResale === true) {
-    const totalAmountCents = regularPrice * quantity;
-    return {
-      kind: 'resale',
-      primaryText:
-        quantity > 1
-          ? `${formatUsdCents(regularPrice)} each resale`
-          : `${formatUsdCents(regularPrice)} resale`,
-      secondaryText:
-        quantity > 1 ? `${formatUsdCents(totalAmountCents)} total` : undefined,
-      ariaLabel:
-        quantity > 1
-          ? `${formatUsdCents(regularPrice)} each resale ticket, ${formatUsdCents(totalAmountCents)} total`
-          : `${formatUsdCents(regularPrice)} resale ticket`,
-      unitAmountCents: regularPrice,
-      totalAmountCents,
-    };
-  }
 
   const supporterPrice =
     input.supporterDefaultPrice !== undefined &&

@@ -15,8 +15,6 @@ import {
   getInternal as getInternalImpl,
   getManagementPurchases as getManagementPurchasesImpl,
   getManagementPurchasesInternal as getManagementPurchasesInternalImpl,
-  getManagementResale as getManagementResaleImpl,
-  getManagementResaleInternal as getManagementResaleInternalImpl,
   getManagementSummary as getManagementSummaryImpl,
   getManagementSummaryInternal as getManagementSummaryInternalImpl,
   remove as removeImpl,
@@ -28,16 +26,11 @@ import {
   eventDocValidator,
   eventEditDetailValidator,
   managementPurchasesValidator,
-  managementResaleValidator,
   managementSummaryValidator,
   updateEventArgs,
 } from '../lib/events/validators';
 
-export type {
-  ManagementPurchases,
-  ManagementResaleData,
-  ManagementSummary,
-} from './_impl/types';
+export type {ManagementPurchases, ManagementSummary} from './_impl/types';
 
 /**
  * List events for admin dashboard.
@@ -117,30 +110,6 @@ export const getManagementPurchases = action({
   args: {eventId: v.id('events')},
   returns: managementPurchasesValidator,
   handler: getManagementPurchasesImpl,
-});
-
-/**
- * Internal query powering the resale surface of the admin event
- * management page.
- *
- * @internal Used by getManagementResale action.
- */
-export const getManagementResaleInternal = internalQuery({
-  args: {eventId: v.id('events'), requestUserId: v.id('users')},
-  returns: managementResaleValidator,
-  handler: getManagementResaleInternalImpl,
-});
-
-/**
- * Event-manager action returning the resale surface: resale listings, resale
- * metrics, and the resale notification subscriber count. Writes the
- * `event.management.view` audit log via the shared gate so seller/buyer PII
- * access is always logged.
- */
-export const getManagementResale = action({
-  args: {eventId: v.id('events')},
-  returns: managementResaleValidator,
-  handler: getManagementResaleImpl,
 });
 
 /**

@@ -107,7 +107,6 @@ export class CheckoutSidebarComponent {
   readonly connectedAccountId = input<string | null>(null);
   readonly buyerEmail = input<string | null>(null);
   readonly stripeResetKey = input<number>(0);
-  readonly isResalePurchase = input(false);
   private readonly closeButtonRef =
     viewChild.required<ElementRef<HTMLButtonElement>>('closeButton');
 

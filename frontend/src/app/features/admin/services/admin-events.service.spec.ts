@@ -17,7 +17,6 @@ import {
 } from '../../../../testing/mock-types';
 import {
   type EventManagementPurchases,
-  type EventManagementResale,
   type EventManagementSummary,
   type EventTierPricingStats,
   type GuestType,
@@ -34,6 +33,7 @@ describe('AdminEventsService', () => {
   const mockEventId = 'event123' as Id<'events'>;
   const mockGuestId = 'guest456' as Id<'guests'>;
   const mockOrderId = 'order123' as Id<'ticket_orders'>;
+  const mockTicketId = 'ticket999' as Id<'tickets'>;
 
   const mockEvent = {
     _id: mockEventId,
@@ -96,22 +96,6 @@ describe('AdminEventsService', () => {
         ],
       },
     ],
-  };
-
-  const mockManagementResale: EventManagementResale = {
-    event: {...mockEvent, id: mockEventId},
-    resaleMetrics: {
-      totalListings: 0,
-      activeListings: 0,
-      pendingListings: 0,
-      completedResales: 0,
-      cancelledListings: 0,
-      totalRefundedToSellersCents: 0,
-      totalResaleFeesCents: 0,
-      totalLostProcessingFeesCents: 0,
-      notificationSubscribers: 0,
-    },
-    resaleListings: [],
   };
 
   beforeEach(() => {
@@ -252,60 +236,6 @@ describe('AdminEventsService', () => {
     });
   });
 
-  describe('getManagementResale', () => {
-    it('should fetch resale surface via gated admin action', async () => {
-      convexMock.action.mockResolvedValue(mockManagementResale);
-
-      const result = await service.getManagementResale(mockEventId);
-
-      expect(convexMock.action).toHaveBeenCalledWith(
-        api.events.management.getManagementResale,
-        {
-          eventId: mockEventId,
-        },
-      );
-      expect(result.event._id).toBe(mockEventId);
-      expect(result.event.id).toBe(mockEventId);
-      expect(result.resaleListings).toHaveLength(0);
-      expect(result.resaleMetrics.notificationSubscribers).toBe(0);
-    });
-
-    it('should retry transient failures and return data', async () => {
-      convexMock.action
-        .mockRejectedValueOnce(new Error('Transient failure'))
-        .mockResolvedValue(mockManagementResale);
-
-      const result = await service.getManagementResale(mockEventId);
-
-      expect(result.event._id).toBe(mockEventId);
-      expect(convexMock.action).toHaveBeenCalledTimes(2);
-    });
-
-    it('should throw when action fails', async () => {
-      convexMock.action.mockRejectedValue(new Error('Failed to fetch'));
-
-      await expect(service.getManagementResale(mockEventId)).rejects.toThrow(
-        'Failed to fetch',
-      );
-      expect(convexMock.action).toHaveBeenCalledTimes(5);
-    });
-
-    it('should not retry explicit large-event failures', async () => {
-      convexMock.action.mockRejectedValue(
-        new ConvexError({
-          code: 'MANAGEMENT_DATA_TOO_LARGE',
-          message:
-            'Event management resale listings exceed the supported limit of 5000 records. Admin metrics would be incomplete, so loading has been blocked.',
-        }),
-      );
-
-      await expect(service.getManagementResale(mockEventId)).rejects.toThrow(
-        'MANAGEMENT_DATA_TOO_LARGE',
-      );
-      expect(convexMock.action).toHaveBeenCalledTimes(1);
-    });
-  });
-
   describe('getTierPricingStats', () => {
     it('should fetch tier pricing stats for an event', async () => {
       const mockStats: EventTierPricingStats = {
@@ -405,6 +335,54 @@ describe('AdminEventsService', () => {
           ticketSalesStatus: 'paused',
         },
       );
+    });
+  });
+
+  describe('refundPayment', () => {
+    it('should call the standard refund action', async () => {
+      convexMock.action.mockResolvedValue({success: true});
+
+      const result = await service.refundPayment(mockOrderId);
+
+      expect(convexMock.action).toHaveBeenCalledWith(
+        api.payments.refunds.refund,
+        {
+          orderId: mockOrderId,
+        },
+      );
+      expect(result).toBe(true);
+    });
+  });
+
+  describe('forceRefundAll', () => {
+    it('should call the force refund all action', async () => {
+      convexMock.action.mockResolvedValue({success: true});
+
+      const result = await service.forceRefundAll(mockOrderId);
+
+      expect(convexMock.action).toHaveBeenCalledWith(
+        api.payments.refunds.forceRefundAll,
+        {
+          orderId: mockOrderId,
+        },
+      );
+      expect(result).toBe(true);
+    });
+  });
+
+  describe('refundTicket', () => {
+    it('should call the single-ticket refund action', async () => {
+      convexMock.action.mockResolvedValue({success: true});
+
+      const result = await service.refundTicket(mockTicketId);
+
+      expect(convexMock.action).toHaveBeenCalledWith(
+        api.payments.refunds.refundTicket,
+        {
+          ticketId: mockTicketId,
+        },
+      );
+      expect(result).toBe(true);
     });
   });
 

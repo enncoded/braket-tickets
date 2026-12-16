@@ -137,18 +137,8 @@ export class EventDetailsHarness extends ComponentHarness {
       : null;
   }
 
-  // --- Resale ---
   private _soldOutBanner = this.locatorForOptional(
     '[data-testid="sold-out-banner"]',
-  );
-  private _unsubscribeResaleBtn = this.locatorForOptional(
-    '[data-testid="unsubscribe-resale-btn"]',
-  );
-  private _resaleNotifyBtn = this.locatorForOptional(
-    '[data-testid="resale-notify-btn"]',
-  );
-  private _resaleNotifySubscribed = this.locatorForOptional(
-    '[data-testid="resale-notify-subscribed"]',
   );
 
   async isSoldOutBannerVisible(): Promise<boolean> {
@@ -163,40 +153,6 @@ export class EventDetailsHarness extends ComponentHarness {
     return parseCssLengthPx(
       (await el.getCssValue('gap')) || (await el.getCssValue('row-gap')),
     );
-  }
-
-  async isUnsubscribeResaleVisible(): Promise<boolean> {
-    const el = await this._unsubscribeResaleBtn();
-    return el !== null;
-  }
-
-  async clickUnsubscribeResale(): Promise<void> {
-    const btn = await this._unsubscribeResaleBtn();
-    if (!btn) throw new Error('Unsubscribe resale button not found');
-    await btn.click();
-  }
-
-  async isResaleNotifyButtonVisible(): Promise<boolean> {
-    const el = await this._resaleNotifyBtn();
-    return el !== null;
-  }
-
-  async clickResaleNotifyButton(): Promise<void> {
-    const btn = await this._resaleNotifyBtn();
-    if (!btn) throw new Error('Resale notify button not found');
-    await btn.click();
-  }
-
-  async isResaleNotifySubscribedVisible(): Promise<boolean> {
-    const el = await this._resaleNotifySubscribed();
-    return el !== null;
-  }
-
-  async getResaleNotifySubscribedText(): Promise<string | null> {
-    const el = await this._resaleNotifySubscribed();
-    return el
-      ? String((await el.getProperty('textContent')) ?? '').trim()
-      : null;
   }
 
   // --- Event Title ---
@@ -267,16 +223,6 @@ export class EventDetailsHarness extends ComponentHarness {
     return el
       ? String((await el.getProperty('textContent')) ?? '').trim()
       : null;
-  }
-
-  // --- Resale Available Banner ---
-  private _resaleAvailableBanner = this.locatorForOptional(
-    '[data-testid="resale-available-banner"]',
-  );
-
-  async isResaleAvailableBannerVisible(): Promise<boolean> {
-    const el = await this._resaleAvailableBanner();
-    return el !== null;
   }
 
   // --- Guest Checkout ---

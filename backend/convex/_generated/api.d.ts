@@ -1417,75 +1417,6 @@ export declare const api: {
           }>;
         }
       >;
-      getManagementResale: FunctionReference<
-        "action",
-        "public",
-        { eventId: Id<"events"> },
-        {
-          event: {
-            _creationTime: number;
-            _id: Id<"events">;
-            checkedInCount?: number;
-            date: string;
-            description?: string;
-            endDate?: string;
-            inventoryId?: Id<"event_inventory">;
-            lastCheckInAt?: number | null;
-            location?: string;
-            maxTicketsPerUser?: number;
-            organizerId: Id<"organizers">;
-            paidOutAt?: number;
-            poster?: string;
-            price: number;
-            resaleEnabled?: boolean;
-            resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
-            status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
-            ticketSalesStatus?: "active" | "paused" | "ended";
-            title: string;
-            totalTickets: number;
-            visibility: "private" | "public_viewable" | "public";
-          };
-          resaleListings: Array<{
-            _creationTime: number;
-            _id: Id<"resale_listings">;
-            buyerId?: Id<"users">;
-            buyerName?: string;
-            cancelledAt?: number;
-            completedAt?: number;
-            eventId: Id<"events">;
-            lostProcessingFeeCents?: number;
-            pendingOrderId?: Id<"ticket_orders">;
-            resaleFeeCents?: number;
-            sellerEmail?: string;
-            sellerId: Id<"users">;
-            sellerName: string;
-            sellerRefundAmountCents?: number;
-            sellerRefundAttempts?: number;
-            sellerRefundCompletedAt?: number;
-            sellerRefundFailedAt?: number | null;
-            sellerRefundLastError?: string | null;
-            sellerRefundNextRetryAt?: number | null;
-            sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
-            status: "listed" | "pending" | "completed" | "cancelled";
-            ticketId: Id<"tickets">;
-          }>;
-          resaleMetrics: {
-            activeListings: number;
-            cancelledListings: number;
-            completedResales: number;
-            notificationSubscribers: number;
-            pendingListings: number;
-            totalListings: number;
-            totalLostProcessingFeesCents: number;
-            totalRefundedToSellersCents: number;
-            totalResaleFeesCents: number;
-          };
-        }
-      >;
       getManagementSummary: FunctionReference<
         "action",
         "public",
@@ -1672,7 +1603,6 @@ export declare const api: {
         | null
         | {
             isSoldOut: boolean;
-            isSubscribedToResaleNotifications?: boolean;
             purchaseAccess:
               | { allowed: true; source: "open_access" }
               | { allowed: true; source: "direct" }
@@ -1683,8 +1613,6 @@ export declare const api: {
                 }
               | { allowed: false };
             remainingTickets: number;
-            resaleAvailable?: number;
-            resaleEnabled?: boolean;
             soldCount: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             totalTickets: number;
@@ -1692,7 +1620,6 @@ export declare const api: {
           }
         | {
             isSoldOut: boolean;
-            isSubscribedToResaleNotifications?: boolean;
             purchaseAccess:
               | { allowed: true; source: "open_access" }
               | { allowed: true; source: "direct" }
@@ -1703,8 +1630,6 @@ export declare const api: {
                 }
               | { allowed: false };
             remainingTickets?: number;
-            resaleAvailable?: number;
-            resaleEnabled?: boolean;
             soldCount?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             totalTickets?: number;
@@ -1720,7 +1645,6 @@ export declare const api: {
           | null
           | {
               isSoldOut: boolean;
-              isSubscribedToResaleNotifications?: boolean;
               purchaseAccess:
                 | { allowed: true; source: "open_access" }
                 | { allowed: true; source: "direct" }
@@ -1731,8 +1655,6 @@ export declare const api: {
                   }
                 | { allowed: false };
               remainingTickets: number;
-              resaleAvailable?: number;
-              resaleEnabled?: boolean;
               soldCount: number;
               ticketSalesStatus?: "active" | "paused" | "ended";
               totalTickets: number;
@@ -1740,7 +1662,6 @@ export declare const api: {
             }
           | {
               isSoldOut: boolean;
-              isSubscribedToResaleNotifications?: boolean;
               purchaseAccess:
                 | { allowed: true; source: "open_access" }
                 | { allowed: true; source: "direct" }
@@ -1751,8 +1672,6 @@ export declare const api: {
                   }
                 | { allowed: false };
               remainingTickets?: number;
-              resaleAvailable?: number;
-              resaleEnabled?: boolean;
               soldCount?: number;
               ticketSalesStatus?: "active" | "paused" | "ended";
               totalTickets?: number;
@@ -2088,20 +2007,6 @@ export declare const api: {
           state: "open" | "completed" | "released";
         }
       >;
-      openResale: FunctionReference<
-        "mutation",
-        "public",
-        {
-          eventId: Id<"events">;
-          tier: "regular" | "notaflof" | "supporter";
-          totalAmount: number;
-        },
-        {
-          expiresAt: number;
-          orderId: Id<"ticket_orders">;
-          state: "open" | "completed" | "released";
-        }
-      >;
       startCheckout: FunctionReference<
         "action",
         "public",
@@ -2133,86 +2038,35 @@ export declare const api: {
       >;
     };
   };
-  resale: {
-    listings: {
-      cancelResaleListing: FunctionReference<
-        "mutation",
+  payments: {
+    refunds: {
+      forceRefundAll: FunctionReference<
+        "action",
         "public",
-        { listingId: Id<"resale_listings"> },
-        null
+        { orderId: Id<"ticket_orders"> },
+        {
+          lostProcessingFee: number;
+          refundedAmount: number;
+          success: boolean;
+          ticketsRefunded: number;
+        }
       >;
-      getMyResaleListings: FunctionReference<
-        "query",
+      refund: FunctionReference<
+        "action",
         "public",
-        { eventId: Id<"events"> },
-        Array<{
-          _creationTime: number;
-          _id: Id<"resale_listings">;
-          buyerId?: Id<"users">;
-          cancelledAt?: number;
-          completedAt?: number;
-          eventId: Id<"events">;
-          lostProcessingFeeCents?: number;
-          pendingOrderId?: Id<"ticket_orders">;
-          resaleFeeCents?: number;
-          sellerId: Id<"users">;
-          sellerRefundAmountCents?: number;
-          sellerRefundAttempts?: number;
-          sellerRefundCompletedAt?: number;
-          sellerRefundFailedAt?: number | null;
-          sellerRefundLastError?: string | null;
-          sellerRefundNextRetryAt?: number | null;
-          sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
-          status: "listed" | "pending" | "completed" | "cancelled";
-          ticketId: Id<"tickets">;
-        }>
+        { orderId: Id<"ticket_orders"> },
+        {
+          lostProcessingFee: number;
+          refundedAmount: number;
+          success: boolean;
+          ticketsRefunded: number;
+        }
       >;
-      getMyResaleListingsBatch: FunctionReference<
-        "query",
-        "public",
-        { eventIds: Array<Id<"events">> },
-        Record<
-          string,
-          Array<{
-            _creationTime: number;
-            _id: Id<"resale_listings">;
-            buyerId?: Id<"users">;
-            cancelledAt?: number;
-            completedAt?: number;
-            eventId: Id<"events">;
-            lostProcessingFeeCents?: number;
-            pendingOrderId?: Id<"ticket_orders">;
-            resaleFeeCents?: number;
-            sellerId: Id<"users">;
-            sellerRefundAmountCents?: number;
-            sellerRefundAttempts?: number;
-            sellerRefundCompletedAt?: number;
-            sellerRefundFailedAt?: number | null;
-            sellerRefundLastError?: string | null;
-            sellerRefundNextRetryAt?: number | null;
-            sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
-            status: "listed" | "pending" | "completed" | "cancelled";
-            ticketId: Id<"tickets">;
-          }>
-        >
-      >;
-      listTicketForResale: FunctionReference<
-        "mutation",
+      refundTicket: FunctionReference<
+        "action",
         "public",
         { ticketId: Id<"tickets"> },
-        Id<"resale_listings">
-      >;
-      subscribeToResaleNotifications: FunctionReference<
-        "mutation",
-        "public",
-        { eventId: Id<"events"> },
-        Id<"resale_notifications">
-      >;
-      unsubscribeFromResaleNotifications: FunctionReference<
-        "mutation",
-        "public",
-        { eventId: Id<"events"> },
-        null
+        { lostProcessingFee: number; refundedAmount: number; success: boolean }
       >;
     };
   };
@@ -3081,6 +2935,15 @@ export declare const api: {
         { eventId: Id<"events">; userId: Id<"users"> },
         Id<"tickets">
       >;
+      setTicketStatusForTest: FunctionReference<
+        "mutation",
+        "public",
+        {
+          status: "valid" | "used" | "refunded" | "expired";
+          ticketId: Id<"tickets">;
+        },
+        null
+      >;
     };
     tickets_node: {
       getTicketPdfBase64: FunctionReference<
@@ -3404,12 +3267,6 @@ export declare const api: {
           orderId?: Id<"ticket_orders">;
           pendingTransferId?: Id<"ticket_transfers">;
           qrCode?: string;
-          resaleSellerSettlement?: {
-            lostProcessingFeeCents: number;
-            resaleFeeCents: number;
-            sellerPaidAmount: number;
-            sellerRefundAmount: number;
-          };
           rosterAttendeeName?: string;
           rosterAttendeeNameLower?: string;
           rosterCheckedInByName?: string | null;
@@ -4455,75 +4312,6 @@ export declare const internal: {
           }>;
         }
       >;
-      getManagementResaleInternal: FunctionReference<
-        "query",
-        "internal",
-        { eventId: Id<"events">; requestUserId: Id<"users"> },
-        {
-          event: {
-            _creationTime: number;
-            _id: Id<"events">;
-            checkedInCount?: number;
-            date: string;
-            description?: string;
-            endDate?: string;
-            inventoryId?: Id<"event_inventory">;
-            lastCheckInAt?: number | null;
-            location?: string;
-            maxTicketsPerUser?: number;
-            organizerId: Id<"organizers">;
-            paidOutAt?: number;
-            poster?: string;
-            price: number;
-            resaleEnabled?: boolean;
-            resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
-            status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
-            ticketSalesStatus?: "active" | "paused" | "ended";
-            title: string;
-            totalTickets: number;
-            visibility: "private" | "public_viewable" | "public";
-          };
-          resaleListings: Array<{
-            _creationTime: number;
-            _id: Id<"resale_listings">;
-            buyerId?: Id<"users">;
-            buyerName?: string;
-            cancelledAt?: number;
-            completedAt?: number;
-            eventId: Id<"events">;
-            lostProcessingFeeCents?: number;
-            pendingOrderId?: Id<"ticket_orders">;
-            resaleFeeCents?: number;
-            sellerEmail?: string;
-            sellerId: Id<"users">;
-            sellerName: string;
-            sellerRefundAmountCents?: number;
-            sellerRefundAttempts?: number;
-            sellerRefundCompletedAt?: number;
-            sellerRefundFailedAt?: number | null;
-            sellerRefundLastError?: string | null;
-            sellerRefundNextRetryAt?: number | null;
-            sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
-            status: "listed" | "pending" | "completed" | "cancelled";
-            ticketId: Id<"tickets">;
-          }>;
-          resaleMetrics: {
-            activeListings: number;
-            cancelledListings: number;
-            completedResales: number;
-            notificationSubscribers: number;
-            pendingListings: number;
-            totalListings: number;
-            totalLostProcessingFeesCents: number;
-            totalRefundedToSellersCents: number;
-            totalResaleFeesCents: number;
-          };
-        }
-      >;
       getManagementSummaryInternal: FunctionReference<
         "query",
         "internal",
@@ -5150,14 +4938,20 @@ export declare const internal: {
         "mutation",
         "internal",
         {
+          auditAction?:
+            "payment.refund" | "payment.force-refund-all" | "ticket.refund";
+          auditSource?: string;
           connectedAccountNetCents?: number;
           ledgerRefundAmountCents?: number;
+          lostProcessingFeeCents?: number;
           orderId: Id<"ticket_orders">;
           platformFeeCents?: number;
           processorFeeCents?: number;
           refundedAmountCents: number;
+          refundedBy?: Id<"users">;
           stripeEventId?: string;
           stripeRefundId?: string;
+          ticketIdsToRefund?: Array<Id<"tickets">>;
         },
         null
       >;
@@ -5336,6 +5130,20 @@ export declare const internal: {
           userId?: Id<"users">;
         } | null
       >;
+      markLateInvalidRefunded: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          connectedAccountNetCents?: number;
+          orderId: Id<"ticket_orders">;
+          platformFeeCents?: number;
+          processorFeeCents?: number;
+          refundedAmountCents: number;
+          stripeEventId?: string;
+          stripeRefundId: string;
+        },
+        null
+      >;
       normalizeTicketOrderId: FunctionReference<
         "query",
         "internal",
@@ -5444,6 +5252,78 @@ export declare const internal: {
       >;
     };
   };
+  payments: {
+    refunds: {
+      _getOrderOrganizer: FunctionReference<
+        "query",
+        "internal",
+        { orderId: Id<"ticket_orders"> },
+        Id<"organizers"> | null
+      >;
+      _getTicketOrderId: FunctionReference<
+        "query",
+        "internal",
+        { ticketId: Id<"tickets"> },
+        Id<"ticket_orders"> | null
+      >;
+      calculateRefundableAmount: FunctionReference<
+        "query",
+        "internal",
+        { orderId: Id<"ticket_orders"> },
+        {
+          refundableAmount: number;
+          totalTicketCount: number;
+          validTicketCount: number;
+        }
+      >;
+      calculateSingleTicketRefund: FunctionReference<
+        "query",
+        "internal",
+        { ticketId: Id<"tickets"> },
+        {
+          canRefund: boolean;
+          orderAmount?: number;
+          orderEventId?: Id<"events">;
+          orderId?: Id<"ticket_orders">;
+          orderProcessorFee?: number;
+          orderStripePaymentIntentId?: string;
+          reason?: string;
+          refundAmount: number;
+        }
+      >;
+      claimRefundTickets: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          eligibility: "valid" | "active";
+          expectedRefundedAmountCents: number;
+          orderId: Id<"ticket_orders">;
+          refundClaimKey: string;
+          ticketIds: Array<Id<"tickets">>;
+        },
+        null
+      >;
+      getOrderFinancialInternal: FunctionReference<
+        "query",
+        "internal",
+        { orderId: Id<"ticket_orders"> },
+        {
+          capturedAmountCents: number;
+          eventId: Id<"events">;
+          orderId: Id<"ticket_orders">;
+          originalProcessorFeeCents: number;
+          processorFeeCents: number;
+          refundedAmountCents: number;
+        } | null
+      >;
+      releaseRefundTickets: FunctionReference<
+        "mutation",
+        "internal",
+        { refundClaimKey: string; ticketIds: Array<Id<"tickets">> },
+        null
+      >;
+    };
+  };
   storage: {
     files: {
       _cleanupOrphanedUploads: FunctionReference<
@@ -5491,6 +5371,25 @@ export declare const internal: {
         "internal",
         {},
         null
+      >;
+      processStripeRefund: FunctionReference<
+        "action",
+        "internal",
+        {
+          amountCents: number;
+          connectedAccountId?: string;
+          idempotencyKey: string;
+          paymentIntentId: string;
+          reason?: string;
+          refundApplicationFee?: boolean;
+        },
+        {
+          connectedAccountNetCents?: number;
+          platformFeeCents?: number;
+          processorFeeCents?: number;
+          refundId: string;
+          success: boolean;
+        }
       >;
       refreshConnectedAccountStatus: FunctionReference<
         "action",

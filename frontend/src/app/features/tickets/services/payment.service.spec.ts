@@ -163,46 +163,6 @@ describe('PaymentService', () => {
     });
   });
 
-  describe('startResaleCheckoutSession', () => {
-    it('opens a resale order and starts checkout', async () => {
-      convexClientMock.mutation.mockResolvedValueOnce({
-        orderId: 'order_resale_123',
-        expiresAt: Date.now() + 1_000,
-        state: 'open',
-      });
-      convexClientMock.action.mockResolvedValueOnce({
-        orderId: 'order_resale_123',
-        stripeCheckoutSessionId: 'cs_resale_123',
-        clientSecret: 'cs_resale_secret_123',
-        expiresAt: Date.now() + 1_000,
-      });
-
-      const result = await service.startResaleCheckoutSession(
-        'event_1',
-        'regular',
-        1200,
-        'light',
-      );
-
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.orders.core.openResale,
-        expect.objectContaining({
-          eventId: 'event_1',
-          tier: 'regular',
-          totalAmount: 1200,
-        }),
-      );
-      expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.orders.core.startCheckout,
-        expect.objectContaining({
-          orderId: 'order_resale_123',
-          checkoutTheme: 'light',
-        }),
-      );
-      expect(result.clientSecret).toBe('cs_resale_secret_123');
-    });
-  });
-
   describe('syncCheckoutSession', () => {
     it('calls the order sync action', async () => {
       convexClientMock.action.mockResolvedValue({
@@ -737,6 +697,22 @@ describe('PaymentService', () => {
           userId: 'u1',
         }),
       ]);
+    });
+  });
+
+  describe('refundTicket', () => {
+    it('calls the refund ticket action', async () => {
+      convexClientMock.action.mockResolvedValue({success: true});
+
+      const result = await service.refundTicket('ticket_1');
+
+      expect(convexClientMock.action).toHaveBeenCalledWith(
+        api.payments.refunds.refundTicket,
+        {
+          ticketId: 'ticket_1',
+        },
+      );
+      expect(result).toBe(true);
     });
   });
 

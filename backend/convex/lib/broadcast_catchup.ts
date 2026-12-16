@@ -4,8 +4,8 @@ import type {MutationCtx} from '../_generated/server';
 
 /**
  * Schedules broadcast catch-up delivery for a recipient who just joined an
- * event's audience (primary purchase, resale settlement, guest add). Shared by
- * all three trigger sites so the guard and scheduler contract cannot drift.
+ * event's audience (primary purchase, guest add). Shared by both trigger
+ * sites so the guard and scheduler contract cannot drift.
  *
  * Scheduling is unconditional w.r.t. whether the event has any broadcasts:
  * pre-checking `eventBroadcasts` inside the caller's transaction would

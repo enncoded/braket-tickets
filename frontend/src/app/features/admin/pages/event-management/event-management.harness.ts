@@ -34,9 +34,6 @@ export class EventManagementHarness extends ComponentHarness {
   private readonly getManagementLoadErrorEl = this.locatorForOptional(
     '[data-testid="management-load-error"]',
   );
-  private readonly getResaleLostProcessingFeesValue = this.locatorForOptional(
-    '[data-testid="resale-lost-processing-fees-value"]',
-  );
 
   /**
    * Analytics-tab delegate. Returns null when the analytics tab is not
@@ -53,15 +50,6 @@ export class EventManagementHarness extends ComponentHarness {
    */
   async getManagementLoadErrorText(): Promise<string | null> {
     const el = await this.getManagementLoadErrorEl();
-    return el ? (await el.text()).trim() : null;
-  }
-
-  /**
-   * Trimmed currency text of the "Lost processing fees" metric inside the
-   * resale panel. Returns null when the resale panel is not rendered.
-   */
-  async getResaleLostProcessingFeesText(): Promise<string | null> {
-    const el = await this.getResaleLostProcessingFeesValue();
     return el ? (await el.text()).trim() : null;
   }
 
@@ -106,9 +94,24 @@ export class EventManagementHarness extends ComponentHarness {
     return buyersTab.isPurchaseTicketsExpanded(purchaseId);
   }
 
+  async clickTicketRefund(ticketId: string): Promise<void> {
+    const buyersTab = await this.getBuyersTabHarness();
+    await buyersTab.clickTicketRefund(ticketId);
+  }
+
   async getTicketStatusText(ticketId: string): Promise<string | null> {
     const buyersTab = await this.getBuyersTabHarness();
     return buyersTab.getTicketStatusText(ticketId);
+  }
+
+  async hasTicketRefundButton(ticketId: string): Promise<boolean> {
+    const buyersTab = await this.getBuyersTabHarness();
+    return buyersTab.hasTicketRefundButton(ticketId);
+  }
+
+  async isTicketRefundDisabled(ticketId: string): Promise<boolean> {
+    const buyersTab = await this.getBuyersTabHarness();
+    return buyersTab.isTicketRefundDisabled(ticketId);
   }
 
   async getReminderRecipientCountText(): Promise<string> {
@@ -131,27 +134,8 @@ export class EventManagementHarness extends ComponentHarness {
     await reminderTab.setSubject(value);
   }
 
-  private getResaleToggle = this.locatorForOptional(
-    '[data-testid="resale-toggle"]',
-  );
-  private getResaleFeeInput = this.locatorForOptional(
-    '[data-testid="resale-fee-input"]',
-  );
-  private getResaleQueueCount = this.locatorForOptional(
-    '[data-testid="resale-queue-count"]',
-  );
-  private getResaleCompletedCount = this.locatorForOptional(
-    '[data-testid="resale-completed-count"]',
-  );
-  private getResaleNotificationSubs = this.locatorForOptional(
-    '[data-testid="resale-notification-subs"]',
-  );
-  private getResaleListingRows = this.locatorForAll('[data-resale-listing-id]');
-  private getResaleTabCount = this.locatorForOptional(
-    '[data-testid="tab-resale-count"]',
-  );
   private readonly getTabButton = (
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
+    tab: 'analytics' | 'buyers' | 'guests' | 'email',
   ) => this.locatorForOptional(`[data-testid="tab-${tab}"]`);
 
   private async awaitRendered(
@@ -165,7 +149,7 @@ export class EventManagementHarness extends ComponentHarness {
     });
   }
 
-  async clickTab(tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email') {
+  async clickTab(tab: 'analytics' | 'buyers' | 'guests' | 'email') {
     await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
     const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
     const panel = this.locatorForOptional(`#panel-${tab}`);
@@ -179,7 +163,7 @@ export class EventManagementHarness extends ComponentHarness {
   }
 
   async getActiveTabAttribute(
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
+    tab: 'analytics' | 'buyers' | 'guests' | 'email',
   ): Promise<string | null> {
     await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
     const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
@@ -191,14 +175,8 @@ export class EventManagementHarness extends ComponentHarness {
     return (await badge.text()).trim();
   }
 
-  async getResaleTabBadgeText(): Promise<string | null> {
-    const badge = await this.getResaleTabCount();
-    if (!badge) return null;
-    return (await badge.text()).trim();
-  }
-
   async getTabAriaControls(
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
+    tab: 'analytics' | 'buyers' | 'guests' | 'email',
   ): Promise<string | null> {
     await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
     const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
@@ -206,11 +184,21 @@ export class EventManagementHarness extends ComponentHarness {
   }
 
   async getTabTabindex(
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
+    tab: 'analytics' | 'buyers' | 'guests' | 'email',
   ): Promise<string | null> {
     await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
     const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
     return button.getAttribute('tabindex');
+  }
+
+  async clickRefundPaymentAction(purchaseId: string): Promise<void> {
+    const buyersTab = await this.getBuyersTabHarness();
+    await buyersTab.clickRefundPaymentAction(purchaseId);
+  }
+
+  async clickForceRefundAllAction(purchaseId: string): Promise<void> {
+    const buyersTab = await this.getBuyersTabHarness();
+    await buyersTab.clickForceRefundAllAction(purchaseId);
   }
 
   async clickViewTicketAction(purchaseId: string): Promise<void> {
@@ -223,13 +211,47 @@ export class EventManagementHarness extends ComponentHarness {
     return buyersTab.isViewTicketActionDisabled(purchaseId);
   }
 
+  async hasForceRefundAllAction(purchaseId: string): Promise<boolean> {
+    const buyersTab = await this.getBuyersTabHarness();
+    return buyersTab.hasForceRefundAllAction(purchaseId);
+  }
+
+  async isRefundPaymentActionDisabled(purchaseId: string): Promise<boolean> {
+    const buyersTab = await this.getBuyersTabHarness();
+    return buyersTab.isRefundPaymentActionDisabled(purchaseId);
+  }
+
+  async getRefundPaymentActionAriaLabel(
+    purchaseId: string,
+  ): Promise<string | null> {
+    const buyersTab = await this.getBuyersTabHarness();
+    return buyersTab.getRefundPaymentActionAriaLabel(purchaseId);
+  }
+
+  async getForceRefundAllActionAriaLabel(
+    purchaseId: string,
+  ): Promise<string | null> {
+    const buyersTab = await this.getBuyersTabHarness();
+    return buyersTab.getForceRefundAllActionAriaLabel(purchaseId);
+  }
+
+  async getTicketRefundAriaLabel(ticketId: string): Promise<string | null> {
+    const buyersTab = await this.getBuyersTabHarness();
+    return buyersTab.getTicketRefundAriaLabel(ticketId);
+  }
+
+  async isForceRefundAllActionDisabled(purchaseId: string): Promise<boolean> {
+    const buyersTab = await this.getBuyersTabHarness();
+    return buyersTab.isForceRefundAllActionDisabled(purchaseId);
+  }
+
   async getPurchaseStatusText(purchaseId: string): Promise<string | null> {
     const buyersTab = await this.getBuyersTabHarness();
     return buyersTab.getPurchaseStatusText(purchaseId);
   }
 
   async getPanelAttributes(
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
+    tab: 'analytics' | 'buyers' | 'guests' | 'email',
   ): Promise<{
     id: string | null;
     labelledby: string | null;
@@ -243,46 +265,6 @@ export class EventManagementHarness extends ComponentHarness {
       tabindex: await panel.getAttribute('tabindex'),
       hidden: await panel.getAttribute('hidden'),
     };
-  }
-
-  async isResaleToggleChecked(): Promise<boolean> {
-    const toggle = await this.getResaleToggle();
-    if (!toggle) return false;
-    return (await toggle.getAttribute('aria-checked')) === 'true';
-  }
-
-  async clickResaleToggle(): Promise<void> {
-    const toggle = await this.getResaleToggle();
-    if (!toggle) throw new Error('Resale toggle not found');
-    await toggle.click();
-  }
-
-  async getResaleQueueCountText(): Promise<string | null> {
-    const el = await this.getResaleQueueCount();
-    if (!el) return null;
-    return (await el.text()).trim();
-  }
-
-  async getResaleCompletedCountText(): Promise<string | null> {
-    const el = await this.getResaleCompletedCount();
-    if (!el) return null;
-    return (await el.text()).trim();
-  }
-
-  async getResaleNotificationSubsText(): Promise<string | null> {
-    const el = await this.getResaleNotificationSubs();
-    if (!el) return null;
-    return (await el.text()).trim();
-  }
-
-  async getResaleListingRowCount(): Promise<number> {
-    const rows = await this.getResaleListingRows();
-    const listingIds = new Set<string>();
-    for (const row of rows) {
-      const listingId = await row.getAttribute('data-resale-listing-id');
-      if (listingId) listingIds.add(listingId);
-    }
-    return listingIds.size;
   }
 
   async sendTablistKey(key: string): Promise<void> {

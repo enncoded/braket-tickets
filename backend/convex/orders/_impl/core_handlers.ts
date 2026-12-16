@@ -15,10 +15,14 @@ import {
   type TicketTier,
 } from '../../lib/validators/ticketing';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
+import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {completePrimaryOrderState} from '../../lib/orders/complete';
 import {appendFinancialEvent} from '../../lib/orders/financial_events';
 import {findGuestSessionByToken} from '../../lib/guest_sessions/lifecycle';
-import {prepareLateInvalidRefundState} from '../../lib/orders/late_invalid';
+import {
+  markLateInvalidRefundedState,
+  prepareLateInvalidRefundState,
+} from '../../lib/orders/late_invalid';
 import {openPrimaryOrderState} from '../../lib/orders/open';
 import {
   getPrimaryHeldInventoryReconciliation,
@@ -30,10 +34,15 @@ import {
   getOrderForCaller,
   throwOrderError,
 } from '../../lib/orders/access';
-import {calculateRefundedTicketCount} from '../../lib/payments/refunds';
+import {resolveStripeConnectInfo} from '../../lib/payments/refund_processing';
+import {
+  calculateRefundedTicketCount,
+  generateStripeIdempotencyKey,
+} from '../../lib/payments/refunds';
 import {loadOrderFinancial} from '../../lib/orders/financial_reporting';
 import {ORDER_RELEASE_GRACE_MS} from '../../lib/constants';
 import {logger} from '../../lib/logger';
+import {batchGetDocuments} from '../../lib/batch_utils';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
 type CheckoutFailureStage =
@@ -50,7 +59,6 @@ type OpenForGuestArgs = OpenArgs & {
   sessionToken: string;
   termsAccepted: boolean;
 };
-type OpenResaleArgs = Omit<OpenArgs, 'quantity'>;
 type ClaimFreeTicketArgs = Omit<OpenArgs, 'totalAmount'> & {
   // Optional for rollout backward-compat: old website clients loaded before
   // this deploy call without the key. Absent behaves as a fresh claim.
@@ -110,6 +118,16 @@ type PrepareStripeOrderSettlementArgs = {
   note?: string;
 };
 
+type MarkLateInvalidRefundedArgs = {
+  orderId: Id<'ticket_orders'>;
+  stripeRefundId: string;
+  stripeEventId?: string;
+  refundedAmountCents: number;
+  processorFeeCents?: number;
+  platformFeeCents?: number;
+  connectedAccountNetCents?: number;
+};
+
 type RecordFinancialEventArgs = {
   orderId: Id<'ticket_orders'>;
   eventId: Id<'events'>;
@@ -134,9 +152,14 @@ type ApplyExternalRefundArgs = {
   stripeRefundId?: string;
   ledgerRefundAmountCents?: number;
   stripeEventId?: string;
+  ticketIdsToRefund?: Id<'tickets'>[];
+  refundedBy?: Id<'users'>;
+  lostProcessingFeeCents?: number;
   processorFeeCents?: number;
   platformFeeCents?: number;
   connectedAccountNetCents?: number;
+  auditAction?: 'payment.refund' | 'payment.force-refund-all' | 'ticket.refund';
+  auditSource?: string;
 };
 
 type ClearCheckoutSessionArgs = {
@@ -391,15 +414,6 @@ export async function openForGuestHandler(
   });
 
   return toOpenOrderResult(order);
-}
-
-export async function openResaleHandler(
-  _ctx: MutationCtx,
-  _args: OpenResaleArgs,
-): Promise<never> {
-  // Resale is deleted. The function stays registered for one release so an
-  // already-loaded frontend bundle does not crash; every call fails closed.
-  throwOrderError('LISTING_UNAVAILABLE', 'Resale is no longer available');
 }
 
 export async function claimFreeTicketHandler(
@@ -780,25 +794,43 @@ export async function settlePaidOrderFromStripeHandler(
     args,
   );
 
-  if (
-    result.outcome === 'refund_required' ||
-    result.outcome === 'already_refunded'
-  ) {
-    // No in-app refund: an outside Stripe refund is the operator's job. The
-    // order stays released with `late_payment_after_release` recorded and no
-    // ticket issued, so the alert carries everything support needs to find the
-    // charge and refund it in the Stripe dashboard.
-    logger.error(
-      'orders',
-      `Late payment captured after order ${result.orderId} was released; the order stays in late_payment_after_release and any refund must be issued outside the app (Stripe dashboard).`,
+  if (result.outcome === 'refund_required') {
+    if (
+      !result.stripePaymentIntentId ||
+      !result.eventId ||
+      !result.refundedAmountCents
+    ) {
+      throwOrderError(
+        'INVALID_STATE',
+        'Late invalid payment could not be refunded automatically',
+      );
+    }
+
+    const connectInfo = await resolveStripeConnectInfo(ctx, result.orderId);
+    const refund = await ctx.runAction(
+      internal.stripe.actions.processStripeRefund,
       {
-        orderId: result.orderId,
-        eventId: result.eventId,
-        refundedAmountCents: result.refundedAmountCents,
-        stripePaymentIntentId: result.stripePaymentIntentId,
-        stripeChargeId: result.stripeChargeId,
+        paymentIntentId: result.stripePaymentIntentId,
+        amountCents: result.refundedAmountCents,
+        reason: 'Late invalid ticket order payment',
+        idempotencyKey: generateStripeIdempotencyKey(
+          result.orderId,
+          'late-invalid-refund',
+        ),
+        connectedAccountId: connectInfo.connectedAccountId ?? undefined,
+        refundApplicationFee: connectInfo.isConnectPayment,
       },
     );
+
+    await ctx.runMutation(internal.orders.core.markLateInvalidRefunded, {
+      orderId: result.orderId,
+      stripeRefundId: refund.refundId,
+      stripeEventId: args.stripeEventId,
+      refundedAmountCents: result.refundedAmountCents,
+      processorFeeCents: refund.processorFeeCents,
+      platformFeeCents: refund.platformFeeCents,
+      connectedAccountNetCents: refund.connectedAccountNetCents,
+    });
   }
 
   return {
@@ -809,6 +841,14 @@ export async function settlePaidOrderFromStripeHandler(
     completedAt: result.completedAt,
     releasedAt: result.releasedAt,
   };
+}
+
+export async function markLateInvalidRefundedHandler(
+  ctx: MutationCtx,
+  args: MarkLateInvalidRefundedArgs,
+) {
+  await markLateInvalidRefundedState(ctx, args);
+  return null;
 }
 
 export async function recordFinancialEventHandler(
@@ -857,7 +897,10 @@ export async function applyExternalRefundHandler(
     });
   }
 
-  if (previousRefundedAmount >= args.refundedAmountCents) {
+  if (
+    previousRefundedAmount >= args.refundedAmountCents &&
+    args.ticketIdsToRefund === undefined
+  ) {
     return null;
   }
 
@@ -875,30 +918,60 @@ export async function applyExternalRefundHandler(
   const alreadyRefundedCount = orderTickets.filter((ticket) =>
     isRefundedTicketStatus(ticket.status),
   ).length;
+  const ticketIdsToRefundSet = args.ticketIdsToRefund
+    ? new Set(args.ticketIdsToRefund)
+    : null;
 
-  // External/dashboard refunds never carry an explicit ticket list, so the
-  // handler auto-selects which tickets to invalidate. Only `valid` tickets may
-  // be invalidated here — `used` (checked-in) tickets are preserved to keep
-  // attendance records intact and to avoid freeing physically-occupied
-  // inventory. Slicing from valid-only tickets also caps the selection when
-  // the refunded amount exceeds the value of the remaining valid tickets.
-  const validTickets = activeTickets.filter((ticket) =>
-    isValidTicketStatus(ticket.status),
-  );
-  const refundableTicketCount = calculateRefundedTicketCount(
-    order.amountCents,
-    order.quantity,
-    args.refundedAmountCents,
-  );
-  const newlyRefundableCount = Math.max(
-    0,
-    refundableTicketCount - alreadyRefundedCount,
-  );
-  const ticketsToRefund = validTickets.slice(0, newlyRefundableCount);
+  // The refund actions claim these tickets before Stripe, and activation skips
+  // a claimed ticket, so a missing one means a ticket changed hands anyway. The
+  // refund has already committed; log loudly rather than silently intersecting.
+  if (args.ticketIdsToRefund) {
+    const orderTicketIds = new Set(orderTickets.map((ticket) => ticket._id));
+    const missingTicketIds = args.ticketIdsToRefund.filter(
+      (ticketId) => !orderTicketIds.has(ticketId),
+    );
+    if (missingTicketIds.length > 0) {
+      logger.error(
+        'payments',
+        `applyExternalRefund: order ${args.orderId} no longer holds ${missingTicketIds.length} refunded ticket(s): ${missingTicketIds.join(', ')}. Investigate for a ticket that moved after the refund claim.`,
+        {orderId: args.orderId, missingTicketIds},
+      );
+    }
+  }
+
+  const ticketsToRefund = ticketIdsToRefundSet
+    ? activeTickets.filter((ticket) => ticketIdsToRefundSet.has(ticket._id))
+    : (() => {
+        // Auto-selection path (external/dashboard refunds with no explicit
+        // ticket list, e.g. the Stripe `charge.refunded` webhook). Only
+        // `valid` tickets may be invalidated here — `used` (checked-in)
+        // tickets are preserved to keep attendance records intact and to
+        // avoid freeing physically-occupied inventory, mirroring the admin
+        // refund path in payments/refunds.ts. Slicing from valid-only tickets
+        // also caps the selection when the refunded amount exceeds the value
+        // of the remaining valid tickets, so a `used` ticket is never
+        // invalidated to "fill" the refund (that is only ever done via the
+        // explicit forceRefundAll path, which passes ticketIdsToRefund).
+        const validTickets = activeTickets.filter((ticket) =>
+          isValidTicketStatus(ticket.status),
+        );
+        const refundableTicketCount = calculateRefundedTicketCount(
+          order.amountCents,
+          order.quantity,
+          args.refundedAmountCents,
+        );
+        const newlyRefundableCount = Math.max(
+          0,
+          refundableTicketCount - alreadyRefundedCount,
+        );
+        return validTickets.slice(0, newlyRefundableCount);
+      })();
 
   for (const ticket of ticketsToRefund) {
     await ctx.db.patch('tickets', ticket._id, {
       status: 'refunded',
+      refundInProgressAt: undefined,
+      refundClaimKey: undefined,
       ...buildTicketRosterProjection({
         ticketId: ticket._id,
         status: 'refunded',
@@ -909,7 +982,36 @@ export async function applyExternalRefundHandler(
     });
   }
 
-  const event =
+  // The refund has committed for every requested ticket, so no claim should
+  // outlive this mutation. Clear the marker on requested ids that were not
+  // marked refunded (already refunded on a retry, skipped as inactive, or no
+  // longer in the order). Leaving a marker behind would block check-in and
+  // transfer activation on a ticket the refund already accounts for.
+  if (args.ticketIdsToRefund) {
+    const refundedTicketIds = new Set(
+      ticketsToRefund.map((ticket) => ticket._id),
+    );
+    const requestedTickets = await batchGetDocuments(
+      ctx,
+      'tickets',
+      args.ticketIdsToRefund,
+    );
+    for (const [ticketId, ticket] of requestedTickets) {
+      if (refundedTicketIds.has(ticketId)) continue;
+      if (
+        ticket.refundInProgressAt === undefined &&
+        ticket.refundClaimKey === undefined
+      ) {
+        continue;
+      }
+      await ctx.db.patch('tickets', ticketId, {
+        refundInProgressAt: undefined,
+        refundClaimKey: undefined,
+      });
+    }
+  }
+
+  let event =
     order.kind === 'primary' && ticketsToRefund.length > 0
       ? await ctx.db.get('events', order.eventId)
       : null;
@@ -923,6 +1025,17 @@ export async function applyExternalRefundHandler(
         });
       }
     }
+  }
+
+  if (args.refundedBy && args.auditAction) {
+    event ??= await ctx.db.get('events', order.eventId);
+    await insertAdminAuditLog(ctx, {
+      adminId: args.refundedBy,
+      action: args.auditAction,
+      eventId: order.eventId,
+      organizerId: event?.organizerId,
+      source: args.auditSource,
+    });
   }
 
   return null;

@@ -25,7 +25,6 @@ import {SettlementExportService} from '@/features/admin/services/settlement-expo
 import {getManagementDataTooLargeMessage} from '@/features/admin/utils/management-data-errors';
 import {
   type EventManagementPurchases,
-  type EventManagementResale,
   type EventManagementSummary,
   type EventTierPricingStats,
   type ImportedTicketHolder,
@@ -44,7 +43,6 @@ import {BroadcastEmailTabComponent} from '@/features/admin/components/broadcast-
 import {MarketingAnnouncementCardComponent} from '@/features/admin/components/marketing-announcement-card/marketing-announcement-card.component';
 import {EventManagementBuyersTabComponent} from './components/event-management-buyers-tab/event-management-buyers-tab.component';
 import {EventManagementGuestsTabComponent} from './components/event-management-guests-tab/event-management-guests-tab.component';
-import {EventManagementResaleTabComponent} from './components/event-management-resale-tab/event-management-resale-tab.component';
 import {logger} from '@/utils/logger';
 import {safeResourceValue} from '@/utils/resource';
 import {toast} from 'ngx-sonner';
@@ -132,7 +130,6 @@ function getManagementLoadErrorMessage(error: unknown): string | null {
     MarketingAnnouncementCardComponent,
     EventManagementBuyersTabComponent,
     EventManagementGuestsTabComponent,
-    EventManagementResaleTabComponent,
   ],
   providers: [DatePipe],
   templateUrl: './event-management.html',
@@ -203,7 +200,7 @@ export class EventManagement {
 
   /**
    * Summary/check-in surface — primary dashboard entry point. All three
-   * management surfaces (summary, purchases, resale) write an
+   * management surfaces (summary, purchases) write an
    * `event.management.view` audit log on each fetch.
    */
   readonly summaryResource = resource({
@@ -220,15 +217,6 @@ export class EventManagement {
     loader: ({params}): Promise<EventManagementPurchases | null> => {
       if (!params.eventId) return Promise.resolve(null);
       return this.adminEventsService.getManagementPurchases(params.eventId);
-    },
-  });
-
-  /** Resale surface (resale tab, listing count badge, settlement export) */
-  readonly resaleResource = resource({
-    params: () => ({eventId: this.eventId()}),
-    loader: ({params}): Promise<EventManagementResale | null> => {
-      if (!params.eventId) return Promise.resolve(null);
-      return this.adminEventsService.getManagementResale(params.eventId);
     },
   });
 
@@ -295,7 +283,6 @@ export class EventManagement {
       const surfaces: Record<string, unknown> = {
         summary: this.summaryResource.error(),
         purchases: this.purchasesResource.error(),
-        resale: this.resaleResource.error(),
         guests: this.guestsQuery.error(),
         importedTickets: this.importedTicketsResource.error(),
       };
@@ -328,7 +315,6 @@ export class EventManagement {
     () =>
       this.summaryResource.error() != null ||
       this.purchasesResource.error() != null ||
-      this.resaleResource.error() != null ||
       this.guestsQuery.error() != null ||
       this.importedTicketsResource.error() != null,
   );
@@ -341,16 +327,6 @@ export class EventManagement {
   /** Purchases accessor (defaults to empty purchases payload) */
   readonly purchases = computed(
     () => safeResourceValue(this.purchasesResource)?.purchases ?? [],
-  );
-
-  /** Resale listings accessor */
-  readonly resaleListings = computed(
-    () => safeResourceValue(this.resaleResource)?.resaleListings ?? [],
-  );
-
-  /** Resale metrics accessor */
-  readonly resaleMetrics = computed(
-    () => safeResourceValue(this.resaleResource)?.resaleMetrics ?? null,
   );
 
   /** Guests accessor */
@@ -385,7 +361,6 @@ export class EventManagement {
     const resourceErrors: unknown[] = [
       this.summaryResource.error(),
       this.purchasesResource.error(),
-      this.resaleResource.error(),
       this.guestsQuery.error(),
       this.importedTicketsResource.error(),
     ];
@@ -404,18 +379,12 @@ export class EventManagement {
   });
 
   /** Active tab in the management view */
-  readonly activeTab = signal<
-    'analytics' | 'buyers' | 'guests' | 'resale' | 'email'
-  >('analytics');
+  readonly activeTab = signal<'analytics' | 'buyers' | 'guests' | 'email'>(
+    'analytics',
+  );
 
   /** Ordered tab list for keyboard navigation */
-  private readonly tabs = [
-    'analytics',
-    'buyers',
-    'guests',
-    'resale',
-    'email',
-  ] as const;
+  private readonly tabs = ['analytics', 'buyers', 'guests', 'email'] as const;
 
   /** Handle keyboard navigation within the tab bar (ArrowLeft, ArrowRight, Home, End) */
   onTabKeydown(event: KeyboardEvent): void {
@@ -451,10 +420,7 @@ export class EventManagement {
 
   readonly isGeneratingSettlement = signal<boolean>(false);
   readonly isSettlementExportReady = computed(
-    () =>
-      !!this.summary() &&
-      !!safeResourceValue(this.purchasesResource) &&
-      !!safeResourceValue(this.resaleResource),
+    () => !!this.summary() && !!safeResourceValue(this.purchasesResource),
   );
 
   /** Incremented to trigger child reminder/broadcast components to reload */
@@ -490,7 +456,6 @@ export class EventManagement {
   protected reloadData(): void {
     this.summaryResource.reload();
     this.purchasesResource.reload();
-    this.resaleResource.reload();
     this.importedTicketsResource.reload();
     this.reloadToken.update((n) => n + 1);
   }
@@ -515,8 +480,7 @@ export class EventManagement {
   async exportSettlementReport(): Promise<void> {
     const summary = this.summary();
     const purchasesPayload = safeResourceValue(this.purchasesResource);
-    const resalePayload = safeResourceValue(this.resaleResource);
-    if (!summary || !purchasesPayload || !resalePayload) {
+    if (!summary || !purchasesPayload) {
       toast.error('Settlement report data is still loading.');
       return;
     }
@@ -533,8 +497,6 @@ export class EventManagement {
         revenue: summary.revenue,
         revenueByTier: summary.revenueByTier,
         purchases: purchasesPayload.purchases,
-        resaleMetrics: resalePayload.resaleMetrics,
-        resaleListings: resalePayload.resaleListings,
       };
       await this.settlementExportService.export(input);
       toast.success('Settlement report download started.');
@@ -545,25 +507,6 @@ export class EventManagement {
       this.isGeneratingSettlement.set(false);
     }
   }
-
-  /** Count of active (listed/pending) resale listings for tab badge */
-  readonly resaleListingCount = computed(
-    () =>
-      this.resaleListings().filter(
-        (listing) =>
-          listing.status === 'listed' || listing.status === 'pending',
-      ).length,
-  );
-
-  /** Whether resale is currently enabled for this event */
-  readonly resaleEnabled = computed(
-    () => this.summary()?.event?.resaleEnabled ?? false,
-  );
-
-  /** Current resale fee percentage */
-  readonly resaleFeePct = computed(
-    () => this.summary()?.event?.resaleFeePct ?? null,
-  );
 
   readonly payoutStatus = computed(() => {
     const event = this.summary()?.event;
